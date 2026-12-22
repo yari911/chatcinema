@@ -1,0 +1,13 @@
+.build/
+DerivedData/
+*.ipa
+*.p12
+*.mobileprovision
+*.session*
+*.key
+*.env
+*.dylib
+xcuserdata/
+__pycache__/
+.pytest_cache/
+Config/local.config.json

@@ -1,0 +1,4 @@
+module CTDJSON {
+    header "td_json_bridge.h"
+    export *
+}

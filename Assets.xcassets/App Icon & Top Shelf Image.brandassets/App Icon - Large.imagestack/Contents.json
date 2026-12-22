@@ -1,0 +1,14 @@
+{
+  "layers": [
+    {
+      "filename": "Foreground.imagestacklayer"
+    },
+    {
+      "filename": "Background.imagestacklayer"
+    }
+  ],
+  "info": {
+    "author": "local.prototype.ChatCinema",
+    "version": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "idiom": "tv",
+      "filename": "background@1x.jpg",
+      "scale": "1x"
+    },
+    {
+      "idiom": "tv",
+      "filename": "background@2x.jpg",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "author": "local.prototype.ChatCinema",
+    "version": 1
+  }
+}

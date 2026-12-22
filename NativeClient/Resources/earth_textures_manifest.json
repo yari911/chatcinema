@@ -1,0 +1,27 @@
+{
+  "source_topojson": "countries-50m.json",
+  "arc_count": 1959,
+  "vertex_count": 80617,
+  "country_count": 241,
+  "total_bytes": 1903619,
+  "files": {
+    "earth_diffuse_night_4k.jpg": {
+      "width": 4096,
+      "height": 2048,
+      "bytes": 906156,
+      "sha256": "3d191c3c137d317b47943b89f2e0e98480ba2c196a9bb5bb356432ffa78024df"
+    },
+    "earth_specular_4k.jpg": {
+      "width": 4096,
+      "height": 2048,
+      "bytes": 320987,
+      "sha256": "0e988cadaa0bdb30f95b50b93b4abeb9d5953ba279dfc3ca43f11a5addb549ec"
+    },
+    "earth_night_lights_4k.jpg": {
+      "width": 4096,
+      "height": 2048,
+      "bytes": 676476,
+      "sha256": "5239ccbf414c6e5304bb28003a5876857b3fa84917d4d1ad64d0399f817a23b2"
+    }
+  }
+}

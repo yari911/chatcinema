@@ -1,0 +1,14 @@
+{
+  "edge_base_url": "http://cinema-edge.local:18880",
+  "target_chat_name": "MyCinemaChannel",
+  "server": {
+    "bind_host": "127.0.0.1",
+    "bind_port": 18880,
+    "refresh_interval_sec": 720,
+    "local_proxy": "",
+    "proxy_candidates": [
+      "http://127.0.0.1:7893",
+      "http://127.0.0.1:7890"
+    ]
+  }
+}
