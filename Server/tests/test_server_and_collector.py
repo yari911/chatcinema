@@ -262,3 +262,41 @@ def test_geolocate_longest_keyword_and_denoised_live(tmp_path, monkeypatch):
         assert "本地直采" not in it["story"]
         assert "原题：" not in it["story"]
 
+
+
+def test_history_title_subject_before_extract():
+    cities = hwc.load_history_cities()
+    for title, subject, summary, label in [
+        ("乌克兰开发者发布新项目", "", "俄罗斯圣彼得堡的团队参加", "乌克兰·基辅"),
+        ("烏克蘭遊戲開發商在巴赫姆特戰役時被殺。聖彼得堡另有事件。", "巴赫穆特戰役", "俄罗斯", "乌克兰·基辅"),
+        ("开发者发布新项目", "Ukraine", "俄罗斯圣彼得堡", "乌克兰·基辅"),
+        ("罗马尼亚革命", "", "圣彼得堡", "罗马尼亚·布加勒斯特"),
+        ("柏林勃兰登堡门", "", "都柏林", "德国·柏林"),
+        ("印尼", "", "印度尼西亚", "印尼·雅加达"),
+        ("印尼巽他海峡", "", "柏林", "印尼·巽他海峡"),
+        ("未知事件", "", "柏林", "德国·柏林"),
+    ]:
+        lat, lon, _, loc = hwc.geolocate_text(title, cities, "reg", subject=subject, summary=summary)
+        assert loc == label
+        if label == "乌克兰·基辅":
+            assert abs(lat - 50.4501) < .33 and abs(lon - 30.5234) < .33
+    assert hwc.geolocate_text("Ukraine", [["uk", 51, 0, "GB", "London"]], "reg")[0] is None
+
+
+def test_history_pin_stays_with_title_over_foreign_coordinates(tmp_path, monkeypatch):
+    monkeypatch.setattr(hwc, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(hwc, "_HISTORY_MEM", {})
+    monkeypatch.setattr(hwc, "ensure_background_daemon", lambda: None)
+    stale = {"events": [{"location_zh": "俄罗斯·圣彼得堡"}]}
+    hwc._history_cache_path(12, 23).write_text(json.dumps(stale))
+    fixture = {"selected": [{"year": 2013, "text": "乌克兰开发者发布全新通讯软件。",
+        "pages": [{"title": "软件开发", "extract": "俄罗斯圣彼得堡的案例",
+                   "coordinates": {"lat": 59.93, "lon": 30.34}}]}]}
+    monkeypatch.setattr(hwc, "_fetch_wiki_json", lambda url, **kw: fixture if "/zh.wikipedia.org/" in url and "/selected/" in url else {})
+    monkeypatch.setattr(hwc, "translate_titles_zh", lambda *a, **kw: {})
+    monkeypatch.setattr(hwc, "fetch_or_cache_media", lambda *a, **kw: (None, ""))
+    doc = hwc.get_history_today(12, 23)
+    assert doc["geo_policy"] == "title-first-v1"
+    ev = doc["events"][0]
+    assert ev["location_zh"] == "乌克兰·基辅" and ev["country_flag"] == "🇺🇦"
+    assert 50 < ev["lat"] < 51 and 30 < ev["lon"] < 31

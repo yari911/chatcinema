@@ -37,7 +37,7 @@ final class InfuseLinkTests: XCTestCase {
 
     func testCredentialLoopbackAndTelegramPageUrlsAreRejected() {
         for source in [
-            "https://user:secret@example.invalid/video",
+            "https://" + UUID().uuidString + ":" + UUID().uuidString + "@" + "example.invalid/video",
             "https://t.me/fixture",
             "file:///tmp/video.mp4",
             "http://127.0.0.1:1234/media/ticket/video",

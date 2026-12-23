@@ -441,25 +441,36 @@ def _jitter(seed_text: str, scale: float = 0.45) -> Tuple[float, float]:
     return round(dlat, 3), round(dlon, 3)
 
 
-def geolocate_text(text: str, gazetteer: List[Any], seed: str, fallback: Optional[Tuple[float, float, str, str]] = None) -> Tuple[Optional[float], Optional[float], str, str]:
-    low = " " + (text or "").lower() + " "
+def geolocate_text(text: str, gazetteer: List[Any], seed: str, fallback: Optional[Tuple[float, float, str, str]] = None, *, subject: str = "", summary: str = "") -> Tuple[Optional[float], Optional[float], str, str]:
     ordered = sorted(
         (e for e in gazetteer if isinstance(e, list) and len(e) >= 5 and str(e[0]).strip()),
         key=lambda e: -len(str(e[0]).strip()),
     )
-    for entry in ordered:
-        kw = str(entry[0]).strip().lower()
-        if not kw:
+    # Rank fields first. A longer place name in an extract cannot steal the pin.
+    # Wiki events can concatenate multiple incidents. Split only history
+    # subjects; retain the original whole-field behavior for news and maps.
+    fields = (text, subject, summary)
+    if subject or summary:
+        headline, _, rest = (text or "").partition("。")
+        lead = re.split(r"(?<=.)(?:在|於|于)(?=.{2})", headline, maxsplit=1)[0]
+        fields = (lead, headline, subject, rest, summary)
+    for field in fields:
+        if not field:
             continue
-        if re.fullmatch(r"[a-z0-9 .'-]+", kw):
-            matched = re.search(r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])", low) is not None
-        else:
-            matched = kw in low
-        if matched:
-            dlat, dlon = _jitter(seed, 0.32)
-            lat = round(max(-82.0, min(82.0, float(entry[1]) + dlat)), 4)
-            lon = round(max(-179.0, min(179.0, float(entry[2]) + dlon)), 4)
-            return lat, lon, str(entry[3]), str(entry[4])
+        low = field.lower()
+        for entry in ordered:
+            kw = str(entry[0]).strip().lower()
+            if not kw:
+                continue
+            if re.fullmatch(r"[a-z0-9 .'-]+", kw):
+                matched = re.search(r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])", low) is not None
+            else:
+                matched = kw in low
+            if matched:
+                dlat, dlon = _jitter(seed, 0.32)
+                lat = round(max(-82.0, min(82.0, float(entry[1]) + dlat)), 4)
+                lon = round(max(-179.0, min(179.0, float(entry[2]) + dlon)), 4)
+                return lat, lon, str(entry[3]), str(entry[4])
     if fallback is not None:
         dlat, dlon = _jitter(seed + "-fb", 1.8)
         return (
@@ -2248,30 +2259,17 @@ def collect_history_today(month: int, day: int) -> Dict[str, Any]:
         if not it["is_zh"]:
             subj_extract = ""
 
-        # Geolocate: page coordinates first, then historical gazetteer
-        lat: Optional[float] = None
-        lon: Optional[float] = None
-        flag = "🌐"
-        loc_zh = "世界历史现场"
-        if coord_pg and isinstance(coord_pg.get("coordinates"), dict):
-            c = coord_pg["coordinates"]
-            if isinstance(c.get("lat"), (int, float)) and isinstance(c.get("lon"), (int, float)):
-                lat = round(float(c["lat"]), 4)
-                lon = round(float(c["lon"]), 4)
-                _, _, flag, loc_zh = geolocate_text(txt + " " + subj_title + " " + subj_extract, combined_gaz, f"h-{yr}-{it['raw_idx']}")
+        # Prefer the event and main page. Keep precise coordinates for matching
+        # landmarks but never attach a distant secondary page to a title match.
+        seed = f"hist-{mm}-{dd}-{yr}-{it['raw_idx']}"
+        lat, lon, flag, loc_zh = geolocate_text(txt, combined_gaz, seed, subject=subj_title, summary=subj_extract)
+        coords = (coord_pg or {}).get("coordinates") or {}
+        x, y = coords.get("lat"), coords.get("lon")
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            if lat is None or (abs(x - lat) <= 1 and abs(y - lon) <= 1):
+                lat, lon = round(x, 4), round(y, 4)
                 if loc_zh == "全球":
                     loc_zh = subj_title[:16] or "历史现场"
-        if lat is None or lon is None:
-            g_lat, g_lon, g_flag, g_loc = geolocate_text(
-                txt + " " + subj_title + " " + subj_extract,
-                combined_gaz,
-                f"hist-{mm}-{dd}-{yr}-{it['raw_idx']}",
-            )
-            if g_lat is not None and g_lon is not None:
-                lat = round(g_lat + _jitter(f"{yr}-{txt[:10]}", 0.22)[0], 4)
-                lon = round(g_lon + _jitter(f"{yr}-{txt[:10]}", 0.22)[1], 4)
-                flag = g_flag
-                loc_zh = g_loc
         if lat is None or lon is None:
             continue
 
@@ -2451,6 +2449,7 @@ def collect_history_today(month: int, day: int) -> Dict[str, Any]:
         "date_label": f"{mm}月{dd}日",
         "updated_at": now_iso,
         "counts": counts,
+        "geo_policy": "title-first-v1",
         "chrono_arcs": chrono_arcs,
         "events": events_out,
     }
@@ -2473,7 +2472,7 @@ def get_history_today(month: Optional[int] = None, day: Optional[int] = None, fo
             if hit is not None and (time.monotonic() - hit[0]) < 43200.0:
                 return hit[1]
         cached = _read_cache(_history_cache_path(mm, dd))
-        if cached is not None:
+        if cached is not None and cached.get("geo_policy") == "title-first-v1":
             with _HISTORY_LOCK:
                 _HISTORY_MEM[key] = (time.monotonic(), cached)
             return cached

@@ -1122,7 +1122,8 @@ struct WorldPulseView: View {
         VStack(spacing: 10) {
             if let item = activeMysteryItem {
                 mysteryStoryReaderCard(item)
-                    .frame(maxHeight: 530)
+                    .frame(maxHeight: 570)
+                    .layoutPriority(1)
             } else {
                 Text("正在加载全球怪谈与 UFO 档案…")
                     .font(.system(size: 23, weight: .medium))
@@ -1204,7 +1205,7 @@ struct WorldPulseView: View {
         let imgURL = item.resolvedImageURL(edgeBaseURL: edgeBaseURL)
         let showTaboo = !item.is_live && !item.taboo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             if let imgURL {
                 KenBurnsHistoricalPhotoView(
                     url: imgURL,
@@ -1212,7 +1213,7 @@ struct WorldPulseView: View {
                     fallbackEmoji: item.country_flag,
                     accent: accent
                 )
-                .frame(height: 152)
+                .frame(height: 172)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.38), lineWidth: 1.2))
             }
@@ -1227,7 +1228,7 @@ struct WorldPulseView: View {
                     Text("LIVE · \(item.source)")
                         .font(.system(size: 18, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 2)
                         .background(accent.opacity(0.28), in: Capsule())
                         .foregroundStyle(accent)
                         .lineLimit(1)
@@ -1243,14 +1244,16 @@ struct WorldPulseView: View {
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
             ScrollViewReader { readerProxy in
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(paras.enumerated()), id: \.offset) { pIdx, pText in
                             Text(pText)
                                 .font(.system(size: 25, weight: .regular))
-                                .lineSpacing(8)
+                                .lineSpacing(5)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(Color(red: 0.953, green: 0.965, blue: 0.980))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id("para-\(pIdx)")
@@ -1276,7 +1279,7 @@ struct WorldPulseView: View {
                     .padding(.trailing, 8)
                     .padding(.bottom, 18)
                 }
-                .frame(maxHeight: imgURL == nil ? 330 : 185)
+                .frame(minHeight: 206, maxHeight: imgURL == nil ? .infinity : 206, alignment: .top)
                 .onChange(of: item.id) { _ in
                     readerParaIndex = 0
                     readerProxy.scrollTo("para-0", anchor: .top)
@@ -1297,8 +1300,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "📖 下翻",
                     fontSize: 21,
-                    horizontalPadding: 18,
-                    verticalPadding: 8,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: accent,
                     isFocused: focusedTarget == .readerDown
                 ) {
@@ -1311,8 +1314,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "⬆️ 上翻",
                     fontSize: 21,
-                    horizontalPadding: 16,
-                    verticalPadding: 8,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: accent,
                     isFocused: focusedTarget == .readerUp
                 ) {
@@ -1324,8 +1327,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "⏫ 卷首",
                     fontSize: 21,
-                    horizontalPadding: 16,
-                    verticalPadding: 8,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: accent,
                     isFocused: focusedTarget == .readerTop
                 ) {
@@ -1339,8 +1342,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "下一条 →",
                     fontSize: 21,
-                    horizontalPadding: 18,
-                    verticalPadding: 8,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     prominent: true,
                     accent: accent,
                     isFocused: focusedTarget == .readerNext
@@ -1363,7 +1366,7 @@ struct WorldPulseView: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
         .background(Color(red: 0.052, green: 0.025, blue: 0.075).opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(0.48), lineWidth: 1.4))
     }
@@ -1615,7 +1618,8 @@ struct WorldPulseView: View {
         VStack(spacing: 10) {
             if let item = activeHistoryEvent {
                 historyReaderCard(item)
-                    .frame(maxHeight: 540)
+                    .frame(maxHeight: 570)
+                    .layoutPriority(1)
             } else {
                 Text("正在加载 \(historyDate.label) 历史档案…")
                     .font(.system(size: 23, weight: .medium))
@@ -1697,49 +1701,51 @@ struct WorldPulseView: View {
         let videoURL = item.resolvedVideoURL(edgeBaseURL: edgeBaseURL)
         let imageURL = item.resolvedImageURL(edgeBaseURL: edgeBaseURL)
 
-        return VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topLeading) {
-                if let videoURL {
-                    InlineHistoricalFilmView(
-                        url: videoURL,
-                        isMuted: historyAudioMuted,
-                        fallbackImageURL: imageURL,
-                        caption: item.subject_title,
-                        fallbackEmoji: item.country_flag,
-                        accent: accent
-                    )
-                } else {
-                    KenBurnsHistoricalPhotoView(
-                        url: imageURL,
-                        caption: "\(item.year_label) · \(item.subject_title)",
-                        fallbackEmoji: item.country_flag,
-                        accent: accent
-                    )
-                }
-
-                HStack {
-                    Text(videoURL != nil ? "🎬 历史影像 · LOOP" : (imageURL != nil ? "🖼️ 馆藏照片/古画" : "📜 编年卷宗"))
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 4)
-                        .background(
-                            (videoURL != nil ? Color(red: 0.68, green: 0.16, blue: 0.12) : Color.black).opacity(0.76),
-                            in: Capsule()
+        return VStack(alignment: .leading, spacing: 6) {
+            if videoURL != nil || imageURL != nil {
+                ZStack(alignment: .topLeading) {
+                    if let videoURL {
+                        InlineHistoricalFilmView(
+                            url: videoURL,
+                            isMuted: historyAudioMuted,
+                            fallbackImageURL: imageURL,
+                            caption: item.subject_title,
+                            fallbackEmoji: item.country_flag,
+                            accent: accent
                         )
-                    Spacer()
+                    } else {
+                        KenBurnsHistoricalPhotoView(
+                            url: imageURL,
+                            caption: "\(item.year_label) · \(item.subject_title)",
+                            fallbackEmoji: item.country_flag,
+                            accent: accent
+                        )
+                    }
+
+                    HStack {
+                        Text(videoURL != nil ? "🎬 历史影像 · LOOP" : "🖼️ 馆藏照片/古画")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 2)
+                            .background(
+                                (videoURL != nil ? Color(red: 0.68, green: 0.16, blue: 0.12) : Color.black).opacity(0.76),
+                                in: Capsule()
+                            )
+                        Spacer()
+                    }
+                    .padding(10)
                 }
-                .padding(10)
+                .frame(height: 172)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.45), lineWidth: 1.2))
             }
-            .frame(height: 158)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.45), lineWidth: 1.2))
 
             HStack(spacing: 10) {
                 Text(item.year_label)
                     .font(.system(size: 20, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 2)
                     .background(accent.opacity(0.24), in: Capsule())
                     .foregroundStyle(accent)
                 Text("\(item.country_flag) \(item.location_zh)")
@@ -1756,14 +1762,16 @@ struct WorldPulseView: View {
                 .font(.system(size: 32, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
             ScrollViewReader { readerProxy in
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(paras.enumerated()), id: \.offset) { pIdx, pText in
                             Text(pText)
                                 .font(.system(size: 25, weight: .regular))
-                                .lineSpacing(8)
+                                .lineSpacing(5)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(Color(red: 0.953, green: 0.965, blue: 0.980))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id("hpara-\(pIdx)")
@@ -1772,7 +1780,7 @@ struct WorldPulseView: View {
                     .padding(.trailing, 8)
                     .padding(.bottom, 18)
                 }
-                .frame(maxHeight: 175)
+                .frame(minHeight: 206, maxHeight: imageURL == nil && videoURL == nil ? .infinity : 206, alignment: .top)
                 .onChange(of: item.id) { _ in
                     historyParaIndex = 0
                     readerProxy.scrollTo("hpara-0", anchor: .top)
@@ -1788,8 +1796,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "📖 下翻",
                     fontSize: 21,
-                    horizontalPadding: 16,
-                    verticalPadding: 7,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: WorldPulsePalette.historyGold,
                     isFocused: focusedTarget == .readerDown
                 ) {
@@ -1801,8 +1809,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "⬆️ 上翻",
                     fontSize: 21,
-                    horizontalPadding: 15,
-                    verticalPadding: 7,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: WorldPulsePalette.historyGold,
                     isFocused: focusedTarget == .readerUp
                 ) {
@@ -1815,8 +1823,8 @@ struct WorldPulseView: View {
                     TenFootPillButton(
                         title: historyAudioMuted ? "🔊 原声" : "🔇 静音",
                         fontSize: 21,
-                        horizontalPadding: 15,
-                        verticalPadding: 7,
+                        horizontalPadding: 13,
+                        verticalPadding: 5,
                         active: !historyAudioMuted,
                         accent: WorldPulsePalette.historyGold,
                         isFocused: focusedTarget == .readerAudio
@@ -1829,8 +1837,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "⏫ 卷首",
                     fontSize: 21,
-                    horizontalPadding: 15,
-                    verticalPadding: 7,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     accent: WorldPulsePalette.historyGold,
                     isFocused: focusedTarget == .readerTop
                 ) {
@@ -1844,8 +1852,8 @@ struct WorldPulseView: View {
                 TenFootPillButton(
                     title: "下一条 →",
                     fontSize: 21,
-                    horizontalPadding: 17,
-                    verticalPadding: 7,
+                    horizontalPadding: 13,
+                    verticalPadding: 5,
                     prominent: true,
                     accent: WorldPulsePalette.historyGold,
                     isFocused: focusedTarget == .readerNext
@@ -1868,7 +1876,7 @@ struct WorldPulseView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
         .background(Color(red: 0.068, green: 0.046, blue: 0.024).opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(0.48), lineWidth: 1.4))
     }

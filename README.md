@@ -1,10 +1,10 @@
-# ChatCinema 2.0.0-b21 (Full-Stack Autonomous Apple TV App)
+# ChatCinema 2.0.0-b22 (Full-Stack Autonomous Apple TV App)
 
 **ChatCinema** 是一个面向 Apple TV（tvOS 17+）的原生 **SwiftUI + SceneKit 4K 实时态势地球 & 私人影院** 全栈项目，内置零依赖 Python 3.9+ 本地自治边缘采集服务，无需 Docker、Redis、Chromium 或付费 API Key，局域网开箱即用。
 
 **ChatCinema** is a native **tvOS (SwiftUI + SceneKit) 4K World Pulse Globe, Folklore/UFO Atlas & Private Cinema** full-stack project paired with a zero-dependency pure-stdlib Python 3.9+ autonomous collector server — no Docker, Redis, Chromium, or paid API keys required.
 
-## 4K 实机渲染预览 / Screenshots
+## 4K 渲染预览 / Mac Catalyst previews
 
 ### 1. 🌍 全球实时战情（Global War Room · 10-Foot 3-Column Bento）
 ![Global War Room 4K](docs/screenshots/war_room_4k.jpg)
@@ -15,9 +15,12 @@
 ### 3. ⏳ 历史同日（Multimodal History Today · Bronze Astrolabe Globe）
 ![Multimodal History Today 4K](docs/screenshots/history_today_4k.jpg)
 
-## 2.0.0-b21 核心升级 / What's New in b21
+## 2.0.0-b22 核心升级 / What's New in b22
 
-- **客厅 3 米视距 10-Foot 大字号重排**：顶栏重构为简洁双行（`23pt Bold` 频道切换 / `21pt Bold` 筛选胶囊），右栏拓宽至 `740pt`（全球战情左栏 `520pt` / 右栏 `500pt`），标题 `32–34pt Bold`、正文 `25pt`（`lineSpacing(8)`）、目录行 `23pt`、底栏 `21pt`。
+- **卷宗阅读**：740pt 阅读卡保留 25pt 正文与 32–34pt 双行标题。有图时首屏约六行，无图时正文自动扩展。焦点与翻页操作沿用上版。
+- **历史落点**：依次查找事件标题、主词条和摘要。标题中的乌克兰不会因摘要提及俄罗斯而被重新定位。旧缓存按新规则刷新。
+
+- **客厅 3 米视距 10-Foot 大字号重排**：顶栏重构为简洁双行（`23pt Bold` 频道切换 / `21pt Bold` 筛选胶囊），右栏拓宽至 `740pt`（全球战情左栏 `520pt` / 右栏 `500pt`），标题 `32–34pt Bold`、正文 `25pt`（`lineSpacing(5)`）、目录行 `23pt`、底栏 `21pt`。
 - **根治 tvOS Siri Remote 焦点死锁**：引入显式 `@FocusState` 拓扑、`.focusSection()` 分区、`▼ 下方向键` 越过 3D 地球直达右侧目录/新闻列表、地球右下角 `🎯 选入目录 →` 桥接胶囊、`ScrollViewReader` 居中跟随，以及高对比纯白光标高亮（`4pt` 主题描边 + `8pt` 左侧指示条）清晰区分遥控器光标与当前已选中项。
 - **怪谈卷宗置顶去噪 & 地理词典长词优先**：精选 91 篇图文卷宗在默认/区域筛选下置顶展示（仅「🛸 实时 UFO/天象」将 LIVE 流置顶），移除冗余直采声明与黄色免责框；`geolocate_text` 升级为关键词长度降序优先 + 英文词边界匹配（精准区分 `罗马尼亚`/`罗马`、`印度尼西亚`/`印度`、`元大都`/`大都市`）。
 
