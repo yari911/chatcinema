@@ -1,92 +1,115 @@
-# ChatCinema 2.0.0-b22 (Full-Stack Autonomous Apple TV App)
+# ChatCinema
 
-**ChatCinema** 是一个面向 Apple TV（tvOS 17+）的原生 **SwiftUI + SceneKit 4K 实时态势地球 & 私人影院** 全栈项目，内置零依赖 Python 3.9+ 本地自治边缘采集服务，无需 Docker、Redis、Chromium 或付费 API Key，局域网开箱即用。
+![tvOS 17+](https://img.shields.io/badge/tvOS-17%2B%20%2F%2026%2B-222222) ![SwiftUI and SceneKit](https://img.shields.io/badge/SwiftUI%20%2B%20SceneKit-Native%204K-315170) ![Python standard library](https://img.shields.io/badge/Python%20stdlib-Zero%20Docker-285D54) ![Version](https://img.shields.io/badge/Version-2.0.0--b22-765337)
 
-**ChatCinema** is a native **tvOS (SwiftUI + SceneKit) 4K World Pulse Globe, Folklore/UFO Atlas & Private Cinema** full-stack project paired with a zero-dependency pure-stdlib Python 3.9+ autonomous collector server — no Docker, Redis, Chromium, or paid API keys required.
+**把客厅的 Apple TV 变成一颗可以翻阅的地球。** 从今天的快讯，转到一座城市的传说，再回到历史上的同一天。
 
-## 4K 渲染预览 / Mac Catalyst previews
+[English overview](#english-overview) · [快速启动 / Quick start](#quick-start)
 
-### 1. 🌍 全球实时战情（Global War Room · 10-Foot 3-Column Bento）
-![Global War Room 4K](docs/screenshots/war_room_4k.jpg)
+![三个频道的夜间地球、脉冲航线与青铜星盘 / A rotating globe across three channels](docs/screenshots/earth_motion_preview.gif)
 
-### 2. 👻 怪谈与异象地图（Mystery & UFO Atlas · Curated Dossiers First）
-![Mystery & UFO Atlas 4K](docs/screenshots/mystery_atlas_4k.jpg)
+<sub>动画由 b22 界面渲染帧与地球纹理合成，飞线为示意。下方是 Mac Catalyst 上以同版 SwiftUI 和 SceneKit 渲染的 4K 预览，点击查看原图。<br>Motion study composited from b22 frames and globe textures. Select a Mac Catalyst render below for the full 3840 × 2160 image.</sub>
 
-### 3. ⏳ 历史同日（Multimodal History Today · Bronze Astrolabe Globe）
-![Multimodal History Today 4K](docs/screenshots/history_today_4k.jpg)
+## 🌍 全球战情 · Global War Room
 
-## 2.0.0-b22 核心升级 / What's New in b22
+[![左侧中文快讯，中间暗夜地球，右侧海峡与地震 / News, globe and chokepoints](docs/screenshots/war_room_4k.jpg)](docs/screenshots/war_room_4k.jpg)
 
-- **卷宗阅读**：740pt 阅读卡保留 25pt 正文与 32–34pt 双行标题。有图时首屏约六行，无图时正文自动扩展。焦点与翻页操作沿用上版。
-- **历史落点**：依次查找事件标题、主词条和摘要。标题中的乌克兰不会因摘要提及俄罗斯而被重新定位。旧缓存按新规则刷新。
+**从一条新闻找到它发生的地方。** 左栏按地缘、财经、科技筛选中文快讯，选中后地球转向对应坐标。右栏把战略海峡和 USGS 强震放在同一视野，底部保留市场行情。
 
-- **客厅 3 米视距 10-Foot 大字号重排**：顶栏重构为简洁双行（`23pt Bold` 频道切换 / `21pt Bold` 筛选胶囊），右栏拓宽至 `740pt`（全球战情左栏 `520pt` / 右栏 `500pt`），标题 `32–34pt Bold`、正文 `25pt`（`lineSpacing(5)`）、目录行 `23pt`、底栏 `21pt`。
-- **根治 tvOS Siri Remote 焦点死锁**：引入显式 `@FocusState` 拓扑、`.focusSection()` 分区、`▼ 下方向键` 越过 3D 地球直达右侧目录/新闻列表、地球右下角 `🎯 选入目录 →` 桥接胶囊、`ScrollViewReader` 居中跟随，以及高对比纯白光标高亮（`4pt` 主题描边 + `8pt` 左侧指示条）清晰区分遥控器光标与当前已选中项。
-- **怪谈卷宗置顶去噪 & 地理词典长词优先**：精选 91 篇图文卷宗在默认/区域筛选下置顶展示（仅「🛸 实时 UFO/天象」将 LIVE 流置顶），移除冗余直采声明与黄色免责框；`geolocate_text` 升级为关键词长度降序优先 + 英文词边界匹配（精准区分 `罗马尼亚`/`罗马`、`印度尼西亚`/`印度`、`元大都`/`大都市`）。
+这一帧收录 52 条快讯。地图覆盖 13 处海峡咽喉、29 条海底主干光缆和 32 条跨洋弧线，行情带可展示 11 项大宗商品与指数。哑光夜景保留城市灯光，避免镜面高光盖过地名。实时数量随上游更新。
 
-## 核心架构 / Architecture
+## 👻 怪谈与异象 · Folklore & UAP Atlas
 
+[![曼谷地标、六行怪谈正文和卷宗目录 / Bangkok landmark and the six-line reader](docs/screenshots/mystery_atlas_4k.jpg)](docs/screenshots/mystery_atlas_4k.jpg)
+
+**从曼谷一座未完工的高楼读起。** 91 篇精选卷宗优先展示，配有维基地标实景与 18 条主题连线。另设实时异象筛选，汇集 NASA CNEOS 火球和 NOAA 地磁 Kp 数据。民间故事与观测记录分开展示，地图连线仅用于叙事。
+
+## ⏳ 历史同日 · Multimodal On-This-Day
+
+[![青铜星盘与罗马尼亚革命档案影像 / Bronze globe and archival footage](docs/screenshots/history_today_4k.jpg)](docs/screenshots/history_today_4k.jpg)
+
+**选择 12 月 22 日，沿时空弧线回看 1989 年。** 中英文 Wikimedia 史事按日汇集，支持前后逐日漫游。匹配到公有领域档案片时在卡片内循环播放，照片使用 Ken Burns 缓慢推移，无媒体时正文上移。
+
+地名词典含 250 多个历史地名与别称。b22 先看标题主语，再看标题、主词条与摘要，同一层优先长词。标题指向乌克兰时，摘要里的圣彼得堡不会抢走落点。国家级匹配可用首都作代表点，坐标不一定是事件的精确现场。
+
+## 从沙发读到屏幕 · 10-foot design
+
+| 设计 | b22 的取舍 |
+| --- | --- |
+| 三米阅读 | 740pt 卡片，32–34pt 双行标题，25pt 正文。172pt 媒体框下留出 206pt 阅读区，图示首屏可读六行。 |
+| 遥控器 | 从顶部按下方向键，借助 `@FocusState` 与 `.focusSection()` 跨过地球，直达目录。下翻、上翻和卷首保留独立焦点。 |
+| 本地渲染 | SwiftUI 排版，SceneKit 绘制 3D 地球。电视接收数据与媒体，不需要浏览器画面串流。 |
+
+## 家庭自主架构 · Home-autonomous architecture
+
+```text
+RSS · USGS · CNEOS · NOAA · Wikimedia
+                  ↓
+       Python stdlib collector
+       snapshots + media cache
+                  ↓  HTTP /api/v2
+        SwiftUI  +  SceneKit
+          reader     globe
 ```
-chatcinema/
-├── NativeClient/                # tvOS SwiftUI + SceneKit 4K client & SwiftPM core tests
-│   ├── WorldPulseCore.swift     # Models, great-circle math, UTC solar terminator, NativeAppConfig
-│   ├── WorldPulseView.swift     # 3-channel 10-foot Bento UI, @FocusState routing & matte .lambert 4K Earth
-│   ├── NativeApp.swift          # Home hub, Infuse x-callback-url handoff & settings
-│   ├── NativeClientController.swift
-│   └── Resources/               # Pre-baked 4096x2048 night diffuse, specular & city lights maps
-├── Server/                      # Zero-dependency Python 3.9+ autonomous edge backend
-│   ├── home_world_collector.py  # News RSS, Sina+Binance markets, USGS quakes, NASA fireballs, NOAA Kp, Wikimedia OnThisDay & SSRF-guarded media cache
-│   ├── world_pulse_server.py    # Multi-threaded HTTP server (ETag/304, gzip, HEAD, Range 206 media proxy)
-│   ├── data/
-│   │   ├── world_geography_base.json     # 29 submarine cables, 13 chokepoints, 32 arcs, 57 hubs
-│   │   ├── world_history_cities.json     # 260+ historical cities, dynasties & regions
-│   │   └── mystery_atlas_dossiers.json   # 91 curated dossiers + 18 geodesic ley lines
-│   └── tests/                   # pytest unit & HTTP endpoint tests
-├── Config/
-│   └── example.config.json      # Copy to Config/local.config.json (gitignored) to customize
-├── TopShelf/                    # tvOS Top Shelf extension (static bundled artwork only)
-├── docs/screenshots/            # EXIF-free 4K screenshots
-└── scripts/                     # 4K Earth texture baker & synthetic fixture generator
-```
 
-## 三大实时频道 / Three 4K Channels
+在家庭局域网内运行一个 Python 标准库采集服务即可。无需 Docker、Redis 或无头浏览器。默认每 720 秒刷新，外部媒体按来源白名单及地址规则检查，默认 LRU 配额 500 MiB。视频转码按需使用 FFmpeg。项目提供的空闲参考值约 0% CPU、38 MiB 内存，实际用量随平台与媒体处理变化。
 
-1. **🌍 全球实时战情（World Pulse War Room）**：三栏 Bento 布局（左栏 `520pt` 多源中文实时快讯瀑布流 + 中舱零高光 4K 暗夜 3D 战术地球/`32` 飞线/`29` 光缆 + 右栏 `500pt` 焦点详情/`13` 战略海峡咽喉/`12` 全球 24h 强震 + 底栏 `21pt` 全球股指/黄金/原油/BTC 行情带）。
-2. **👻 怪谈与异象地图（Mystery & UFO Atlas）**：内置 `91` 篇多段落深度民俗/凶宅/解密卷宗（东南亚 `24`、日韩 `24`、世界各国 `23`、官方解密 `20`）+ 真实地标实景配图 + `18` 条神秘结界线，叠加本地直采 NASA CNEOS 火球空爆、NOAA SWPC 地磁指数（`Kp`）与全球实时 UFO/异闻 RSS。
-3. **⏳ 历史同日（History Today · Multimodal Astrolabe）**：青铜星盘零高光 4K 3D 时空地球 + 跨世纪大圆连线（`chrono_arcs`）+ 任意日期漫游（`◀ 前一日 / 今日 / 后一日 ▶`），聚合 Wikimedia 中英文 OnThisDay 真实坐标史事，配套馆藏古画/现场老照片 Ken Burns 慢推镜与精选历史纪实短片（`AVPlayer` 无声循环 + 一键开声）以及本地 `500 MiB` LRU SSRF 白名单媒体缓存代理（`GET`/`HEAD` `/api/v2/media-proxy`，支持 `Range 206`）。
+<a id="english-overview"></a>
+## English overview
 
-## 配置说明 / Configuration
+ChatCinema is a native Apple TV app for exploring the world from the sofa. Use the remote to follow a headline, read a local legend or travel through a calendar of historical events.
 
-复制模板并按需填写局域网地址或代理：
+* **Global War Room** pairs a multilingual news feed presented in Chinese with a matte night globe, USGS earthquakes and a market ticker. The example shows 52 stories. Its geographic layers cover 13 chokepoints, 29 submarine cables and 32 ocean arcs, alongside 11 market instruments.
+* **Folklore & UAP Atlas** puts 91 curated dossiers and landmark photographs first. Eighteen illustrative lines trace the folklore layer. NASA CNEOS fireballs and NOAA Kp readings appear separately from legends.
+* **On-This-Day** combines bilingual Wikimedia entries, selected public-domain film loops and slow pans across stills. Navigate by date. The geocoder checks the headline subject before the extract, using over 250 place names and aliases. Country pins are approximate.
+
+**Built for a remote, not a mouse.** Press Down from the header to reach the list without stepping through the 3D scene. The 740pt reader fits a two-line heading and about six lines of 25pt text beneath a 172pt media window. Missing media gives the space back to the story.
+
+The collector runs on a local host without containers, Redis or a headless browser. It serves snapshots and validated media through a 500 MiB LRU cache. SwiftUI and SceneKit render on the client. FFmpeg is optional for transcoding.
+
+<a id="quick-start"></a>
+## 五分钟启动后端 · Quick start
+
+**1 · 本机试跑 / Start locally**
+在仓库根目录使用 Python 3.10+。首次采集需要联网，完整原生构建另计时间。
+Run from the repository root. Allow time for the first feed refresh and a separate native build.
 
 ```bash
-cp Config/example.config.json Config/local.config.json
-```
-
-支持优先级覆盖 / Resolution precedence:
-- **Server (`Server/world_pulse_server.py`)**: `CHATCINEMA_CONFIG` / `CINEMA_LOCAL_PROXY` / `CHATCINEMA_BIND_HOST` / `CHATCINEMA_BIND_PORT` env vars → `Config/local.config.json` → `Config/example.config.json`.
-- **tvOS Client (`NativeAppConfig`)**: `CHATCINEMA_EDGE_URL` / `CHATCINEMA_TARGET_CHAT` env vars → `Info.plist` keys (`ChatCinemaDefaultEdgeURL`, `ChatCinemaTargetChat`, optionally injected at build time via `CHATCINEMA_LOCAL_CONFIG`) → bundled `config.json` → defaults.
-
-## 快速启动与测试 / Run & Test
-
-```bash
-# 1. Start standalone autonomous backend (default 127.0.0.1:18880)
+cp -n Config/example.config.json Config/local.config.json
 python3 Server/world_pulse_server.py --host 127.0.0.1 --port 18880
+```
 
-# 2. Verify endpoints
-curl -s http://127.0.0.1:18880/api/v2/status
-curl -s http://127.0.0.1:18880/api/v2/world-pulse | head -c 300
-curl -s http://127.0.0.1:18880/api/v2/mystery-atlas | head -c 300
-curl -s "http://127.0.0.1:18880/api/v2/history-today?month=12&day=22" | head -c 300
+**2 · 另一终端验收 / Check from another terminal**
 
-# 3. Backend unit & HTTP tests
+```bash
+curl -fsS http://127.0.0.1:18880/api/v2/status
+curl -fsS 'http://127.0.0.1:18880/api/v2/history-today?month=12&day=22'
+```
+
+[示例配置 / Example settings](Config/example.config.json) · `server.bind_host`、`bind_port` 和 `refresh_interval_sec` 控制监听与刷新。真机使用时，将服务绑定到受信局域网接口，并将客户端 `edge_base_url` 指向电视可访问的主机名。不要公开暴露服务。
+
+For a physical TV, restart the collector bound to a trusted LAN interface. Point the client at that host using `CHATCINEMA_EDGE_URL` in the Xcode scheme. Loopback on the TV refers to the TV itself. Keep local settings and credentials out of Git.
+
+**3 · 构建 tvOS / Build the public client**
+
+在 Mac 上准备完整 Xcode、tvOS SDK 与模拟器运行时、CMake、gperf 和 GNU coreutils。以下公开版脚本先构建 TDLib，再生成可打开的工程并做无签名 Release 构建。
+The public build helpers stage the Swift sources, resources and TDLib. Run them in a fresh checkout with the above tools installed.
+
+```bash
+bash NativeClient/Build/build-native-tvos.sh
+bash NativeClient/Build/build-oss-app.sh
+open NativeClient/Build/native-work/native-app/ChatCinema.xcodeproj
+```
+
+选择 ChatCinema scheme，为主程序及 Top Shelf 分别设置自己的签名团队与唯一标识，选择已配对的 Apple TV，按 **Run**。
+Select the ChatCinema scheme, configure signing and unique bundle identifiers for both targets, select your paired Apple TV and choose **Run**.
+
+**4 · 回归 / Tests**
+
+```bash
 python3 -m pytest -q Server/tests
-
-# 4. Swift core unit tests (macOS / Linux Swift 5.9+)
 swift test --package-path NativeClient
 ```
 
-## 安全约定 / Security Notes
-
-- 严禁提交任何 `.ipa`、`.p12`、`.mobileprovision`、`.env`、私钥、Apple TeamID/UDID 或私人 `Config/local.config.json`。
-- Top Shelf 扩展仅使用静态打包图片，不共享网络会话、缓存或凭据。
+Top Shelf 使用通用地球图。请勿提交个人图片、凭据、会话、签名材料或安装包。
+The public Top Shelf uses generic Earth artwork. Do not commit private photos, credentials, sessions, signing material or application packages.
