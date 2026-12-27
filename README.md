@@ -9,14 +9,9 @@
 
 ![ChatCinema 4K Bento Showcase](assets/bento-4k-showcase.png)
 
-<p align="center">
-  <picture>
-    <source type="image/webp" srcset="assets/world-pulse-globe-demo.webp" />
-    <img src="assets/world-pulse-globe-demo.gif" alt="Rotating 4K night-lights globe cycling across Global War Room, Folklore Atlas, and On This Day" width="760" />
-  </picture>
-</p>
+![Rotating 4K night-lights globe cycling across Global War Room, Folklore Atlas, and On This Day](assets/world-pulse-globe-demo.gif)
 
-<sub>动态预览由地球夜景贴图与大圆航线合成示意；上方 Bento 为 Mac Catalyst 同版 SwiftUI + SceneKit 4K 渲染实图。<br>Motion study composited from the bundled night-lights Earth texture and illustrative great-circle arcs. Bento tiles show real 3840 × 2160 Mac Catalyst renders.</sub>
+<sub>动态预览由地球夜景贴图与大圆航线合成示意（矢量与 WebP 原件保留在 <code>assets/</code>）；上方 Bento 为 Mac Catalyst 同版 SwiftUI + SceneKit 4K 渲染实图。<br>Motion study composited from the bundled night-lights Earth texture and illustrative great-circle arcs. Bento tiles show real 3840 × 2160 Mac Catalyst renders.</sub>
 
 <a id="walkthrough-video"></a>
 ## 1080p 完整演示视频 · Walkthrough Video
@@ -28,20 +23,15 @@
 <details>
 <summary>可选：如何在 GitHub README 中启用内联播放器（user-attachments）</summary>
 
-GitHub 会自动将拖拽上传到 README 网页编辑器的 MP4 转换为内联 `<video>` 播放器（`https://github.com/user-attachments/assets/...`），同时避免将大体积 `.mp4` 提交进 Git 历史。  
-打开仓库 `README.md` 网页编辑页，将 Release 中的 `chatcinema-v2-walkthrough.mp4` 直接拖入上方视频段落即可替换为原生内联播放器。
+GitHub 会自动将拖拽上传到 README 网页编辑器的 MP4 转换为内联 `<video>` 播放器，同时避免将大体积 `.mp4` 提交进 Git 历史。打开仓库 `README.md` 网页编辑页，将 Release 中的 `chatcinema-v2-walkthrough.mp4` 直接拖入上方视频段落即可替换为原生内联播放器。
 
 </details>
 
 ## 家庭自主架构 · Home-Autonomous Architecture
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/edge-appletv-flow-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/edge-appletv-flow-light.svg" />
-    <img alt="ChatCinema zero-Docker Python stdlib collector to native Apple TV 4K data flow" src="assets/edge-appletv-flow-dark.svg" width="100%" />
-  </picture>
-</p>
+![ChatCinema zero-Docker Python stdlib collector to native Apple TV 4K data flow](assets/edge-appletv-flow-2x.png)
+
+<sub>无损矢量版（深/浅双主题）：[`assets/edge-appletv-flow-dark.svg`](assets/edge-appletv-flow-dark.svg) · [`assets/edge-appletv-flow-light.svg`](assets/edge-appletv-flow-light.svg)</sub>
 
 在家庭局域网内运行单个 Python 标准库采集服务即可（无需 Docker、Redis 或无头浏览器）。默认每 `720s` 刷新，外部媒体严格遵循域名白名单与 `500 MiB` 磁盘 LRU 配额，历史短片按需调用 FFmpeg 转码。客户端与边缘服务之间仅通过局域网主机名（如 `cinema-edge.local:18880`）通信。
 
