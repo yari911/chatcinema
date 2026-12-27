@@ -1,81 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="ChatCinema Edge Node to Apple TV Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="ChatCinema woodcut architecture flow">
   <defs>
-    <linearGradient id="cc-bg-light" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#F8F9FB"/>
-      <stop offset="100%" stop-color="#EDF1F6"/>
-    </linearGradient>
-    <marker id="cc-arr-light" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
-    </marker>
-    <style>
-      .f-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
-      .f-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-      .flow { stroke-dasharray: 10 8; animation: dash 2.4s linear infinite; }
-      .flow2 { stroke-dasharray: 8 10; animation: dash 3.2s linear infinite; }
-      .dot { animation: blink 2.2s ease-in-out infinite; }
-      @keyframes dash { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
-      @keyframes blink { 0%,100% { opacity: 0.4; } 50% { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) { .flow, .flow2, .dot { animation: none !important; } }
-    </style>
-  </defs>
-  <rect width="1200" height="420" rx="20" fill="url(#cc-bg-light)" stroke="#D1DAE6" stroke-width="1.5"/>
-  <text x="48" y="54" class="f-mono" font-size="13" letter-spacing="2.8" fill="#0F766E">HOME-AUTONOMOUS LIVING-ROOM ARCHITECTURE · ZERO DOCKER</text>
-  <text x="48" y="90" class="f-sans" font-size="28" font-weight="700" fill="#0F172A">Edge Node → Gigabit LAN → Apple TV 4K Data &amp; Media Flow</text>
+    <pattern id="ccl-hatch45" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(42)">
+      <rect width="8" height="8" fill="#F4F1EA"/>
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#0E0E0D" stroke-width="1.35"/>
+    </pattern>
+    <pattern id="ccl-hatch135" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-42)">
+      <rect width="7" height="7" fill="#F4F1EA"/>
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#0E0E0D" stroke-width="1.2"/>
+    </pattern>
+    <pattern id="ccl-cross" width="7" height="7" patternUnits="userSpaceOnUse">
+      <rect width="7" height="7" fill="#F4F1EA"/>
+      <path d="M0 7 L7 0 M-1 1 L1 -1 M6 8 L8 6" stroke="#0E0E0D" stroke-width="0.95"/>
+      <path d="M0 0 L7 7 M6 -1 L8 1 M-1 6 L1 8" stroke="#0E0E0D" stroke-width="0.7"/>
+    </pattern>
+    <pattern id="ccl-horiz" width="12" height="6" patternUnits="userSpaceOnUse">
+      <rect width="12" height="6" fill="#F4F1EA"/>
+      <line x1="0" y1="2" x2="12" y2="2" stroke="#0E0E0D" stroke-width="1.05"/>
+    </pattern>
+    <marker id="ccl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0E0E0D"/>
+    </marker></defs>
+  
+  <rect width="1200" height="420" fill="#F4F1EA"/>
+  <rect x="18" y="18" width="1164" height="384" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="5"/>
+  <rect x="26" y="26" width="1148" height="368" fill="none" stroke="#0E0E0D" stroke-width="1.6"/>
+  <g stroke="#0E0E0D" stroke-width="1.2" fill="none">
+    <path d="M 10 22 V 10 H 22"/>
+    <path d="M 1190 22 V 10 H 1178"/>
+    <path d="M 10 398 V 410 H 22"/>
+    <path d="M 1190 398 V 410 H 1178"/>
+  </g>
+  <g transform="translate(1014, 38)">
+    <rect width="146" height="28" fill="#0E0E0D"/>
+    <rect x="2" y="2" width="142" height="24" fill="none" stroke="#F4F1EA" stroke-width="1"/>
+    <text x="73.0" y="18.5" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="700" letter-spacing="1.6" fill="#F4F1EA">PLATE I · ATLAS</text>
+  </g>
+  <text x="52" y="60" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12" font-weight="700" letter-spacing="2.4" fill="#0E0E0D">HOME-AUTONOMOUS LIVING-ROOM ARCHITECTURE · ZERO DOCKER</text>
+  <text x="52" y="100" font-family="'Noto Serif CJK SC', 'Noto Serif CJK TC', 'Noto Serif', Georgia, serif" font-size="31" font-weight="900" fill="#0E0E0D">Edge Node → Gigabit LAN → Apple TV 4K Data &amp; Media Flow</text>
+  <line x1="52" y1="114" x2="1148" y2="114" stroke="#0E0E0D" stroke-width="2"/>
 
-  <!-- Node 1: Public Open Feeds -->
-  <g transform="translate(48, 134)">
-    <rect width="235" height="205" rx="16" fill="#FFFFFF" stroke="#D1DAE6"/>
-    <text x="22" y="34" class="f-mono" font-size="11" letter-spacing="1.6" fill="#B45309">01 · PUBLIC FEEDS</text>
-    <text x="22" y="64" class="f-sans" font-size="19" font-weight="600" fill="#0F172A">Open Telemetry</text>
-    <g class="f-mono" font-size="12" fill="#475569">
-      <text x="22" y="98">• USGS Earthquakes</text>
-      <text x="22" y="122">• GDELT / World News</text>
-      <text x="22" y="146">• NASA CNEOS / NOAA Kp</text>
-      <text x="22" y="170">• Wikimedia On-This-Day</text>
+  <!-- Box 1 -->
+  <g transform="translate(52, 138)">
+    <rect width="290" height="206" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="2.6"/>
+    <rect width="290" height="34" fill="#0E0E0D"/>
+    <text x="16" y="22" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" letter-spacing="1.4" fill="#F4F1EA">I. PUBLIC TELEMETRY</text>
+    <g font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="13.5" fill="#0E0E0D">
+      <text x="18" y="68" font-weight="700">Open Feeds (Allow-listed)</text>
+      <text x="18" y="98">▪ USGS Earthquakes</text>
+      <text x="18" y="124">▪ GDELT / World News</text>
+      <text x="18" y="150">▪ NASA CNEOS / NOAA Kp</text>
+      <text x="18" y="176">▪ Wikimedia On-This-Day</text>
     </g>
-    <text x="22" y="193" class="f-mono" font-size="10.5" fill="#64748B">read-only · allow-listed</text>
+    <rect x="0" y="196" width="290" height="10" fill="url(#ccl-hatch45)"/>
   </g>
 
-  <!-- Arrow 1 -->
-  <line x1="286" y1="236" x2="346" y2="236" stroke="#0F766E" stroke-width="2.4" class="flow" marker-end="url(#cc-arr-light)"/>
-  <text x="316" y="220" text-anchor="middle" class="f-mono" font-size="10" fill="#64748B">2h / 24h</text>
+  <line x1="348" y1="241" x2="424" y2="241" stroke="#0E0E0D" stroke-width="2.4" stroke-dasharray="8 5" marker-end="url(#ccl-arr)"/>
+  <text x="386" y="226" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#0E0E0D">720s / 24h</text>
 
-  <!-- Node 2: Autonomous Edge Collector -->
-  <g transform="translate(352, 134)">
-    <rect width="290" height="205" rx="16" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6"/>
-    <circle cx="264" cy="28" r="5" fill="#0F766E" class="dot"/>
-    <text x="22" y="34" class="f-mono" font-size="11" letter-spacing="1.6" fill="#0F766E">02 · PYTHON STDLIB EDGE</text>
-    <text x="22" y="64" class="f-sans" font-size="19" font-weight="600" fill="#0F172A">cinema-edge.local:18880</text>
-    <g class="f-mono" font-size="12" fill="#475569">
-      <text x="22" y="98">• home_world_collector.py</text>
-      <text x="22" y="122">• JSON Snapshots + ?force=1</text>
-      <text x="22" y="146">• 500 MiB Media Proxy LRU</text>
-      <text x="22" y="170">• SSRF Guard + ETag 304</text>
-    </g>
-    <text x="22" y="193" class="f-mono" font-size="10.5" fill="#64748B">~0% idle CPU · ~38 MiB RAM</text>
-  </g>
-
-  <!-- Arrow 2 -->
-  <line x1="646" y1="236" x2="726" y2="236" stroke="#2563EB" stroke-width="2.4" class="flow2" marker-end="url(#cc-arr-light)"/>
-  <text x="686" y="216" text-anchor="middle" class="f-mono" font-size="10" fill="#2563EB">HTTP 206</text>
-  <text x="686" y="256" text-anchor="middle" class="f-mono" font-size="10" fill="#64748B">GbE LAN</text>
-
-  <!-- Node 3: Apple TV 4K Native -->
-  <g transform="translate(732, 134)">
-    <rect width="420" height="205" rx="16" fill="#FFFFFF" stroke="#D1DAE6"/>
-    <text x="22" y="34" class="f-mono" font-size="11" letter-spacing="1.6" fill="#2563EB">03 · NATIVE tvOS 2.0.0-b23 CLIENT</text>
-    <text x="22" y="64" class="f-sans" font-size="19" font-weight="600" fill="#0F172A">Apple TV 4K (SwiftUI + SceneKit)</text>
-    <g transform="translate(22, 84)">
-      <rect width="180" height="52" rx="10" fill="#F3F6FA" stroke="#D1DAE6"/>
-      <text x="14" y="23" class="f-sans" font-size="12.5" font-weight="600" fill="#0F172A">3D Night Globe</text>
-      <text x="14" y="40" class="f-mono" font-size="10.5" fill="#475569">60fps · 10-ft focus</text>
-      <rect x="196" y="0" width="180" height="52" rx="10" fill="#F3F6FA" stroke="#D1DAE6"/>
-      <text x="210" y="23" class="f-sans" font-size="12.5" font-weight="600" fill="#0F172A">Folklore &amp; History</text>
-      <text x="210" y="40" class="f-mono" font-size="10.5" fill="#475569">NEW 48h · midnight roll</text>
-      <rect x="0" y="62" width="376" height="44" rx="10" fill="#F3F6FA" stroke="#D1DAE6"/>
-      <text x="14" y="88" class="f-mono" font-size="10.5" fill="#B45309">Infuse x-callback-url · Edge Review Room</text>
+  <!-- Box 2 -->
+  <g transform="translate(432, 138)">
+    <rect width="320" height="206" fill="url(#ccl-horiz)" stroke="#0E0E0D" stroke-width="3.2"/>
+    <rect x="10" y="42" width="300" height="148" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="1.2"/>
+    <rect width="320" height="34" fill="#0E0E0D"/>
+    <text x="16" y="22" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" letter-spacing="1.2" fill="#F4F1EA">II. PYTHON STDLIB EDGE</text>
+    <text x="20" y="72" font-family="'Noto Serif CJK SC', 'Noto Serif CJK TC', 'Noto Serif', Georgia, serif" font-size="21" font-weight="900" fill="#0E0E0D">cinema-edge.local:18880</text>
+    <g font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12.5" fill="#0E0E0D">
+      <text x="20" y="102">▪ home_world_collector.py</text>
+      <text x="20" y="126">▪ JSON Snapshots + ETag 304</text>
+      <text x="20" y="150">▪ 500 MiB Media Proxy LRU</text>
+      <text x="20" y="174">▪ ~0% idle CPU · ~38 MiB RAM</text>
     </g>
   </g>
 
-  <text x="48" y="384" class="f-mono" font-size="11" fill="#64748B">No browser-screen video streaming · No cloud dependency · Pure RFC-compliant local-network API</text>
+  <line x1="758" y1="241" x2="834" y2="241" stroke="#0E0E0D" stroke-width="2.4" stroke-dasharray="8 5" marker-end="url(#ccl-arr)"/>
+  <text x="796" y="226" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#0E0E0D">HTTP 206</text>
+
+  <!-- Box 3 -->
+  <g transform="translate(842, 138)">
+    <rect width="306" height="206" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="2.6"/>
+    <rect width="306" height="34" fill="#0E0E0D"/>
+    <text x="16" y="22" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" letter-spacing="1.2" fill="#F4F1EA">III. NATIVE tvOS 2.0.0-b23</text>
+    <text x="18" y="68" font-family="'Noto Serif CJK SC', 'Noto Serif CJK TC', 'Noto Serif', Georgia, serif" font-size="19" font-weight="900" fill="#0E0E0D">Apple TV 4K (SwiftUI)</text>
+    <rect x="18" y="84" width="128" height="48" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="1.4"/>
+    <text x="82" y="105" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#0E0E0D">3D Night Globe</text>
+    <text x="82" y="122" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10" fill="#0E0E0D">60fps · 10-ft UX</text>
+    <rect x="158" y="84" width="130" height="48" fill="#F4F1EA" stroke="#0E0E0D" stroke-width="1.4"/>
+    <text x="223" y="105" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#0E0E0D">Folklore &amp; Hist</text>
+    <text x="223" y="122" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10" fill="#0E0E0D">91 Dossiers · 250+</text>
+    <rect x="18" y="146" width="270" height="36" fill="url(#ccl-hatch45)" stroke="#0E0E0D" stroke-width="1.4"/>
+    <rect x="26" y="152" width="254" height="24" fill="#F4F1EA"/>
+    <text x="153" y="168" text-anchor="middle" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#0E0E0D">Infuse x-callback-url · Edge Review</text>
+  </g>
+
+  <text x="52" y="376" font-family="'Noto Sans Mono CJK SC', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11.5" fill="#0E0E0D">NO BROWSER-SCREEN STREAMING  ·  NO CLOUD DEPENDENCY  ·  PURE RFC-COMPLIANT LOCAL-NETWORK API</text>
 </svg>
