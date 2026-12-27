@@ -10,6 +10,7 @@ Pure Python 3.9+ standard library only (zero Docker, Redis, Chromium, or LLM).
 """
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import datetime as dt
 import email.utils
@@ -35,11 +36,35 @@ import xml.etree.ElementTree as ET
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+CST_TZ = dt.timezone(dt.timedelta(hours=8))
+
+
+def _now_utc() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _now_cst() -> dt.datetime:
+    return dt.datetime.now(CST_TZ)
+
+
+def format_cst_live_label(now_cst: Optional[dt.datetime] = None) -> str:
+    cn = now_cst or _now_cst()
+    return f"今日 {cn.month}月{cn.day}日 · 更新于 {cn.strftime('%H:%M')}"
+
+
+def _file_mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime if path.is_file() else 0.0
+    except OSError:
+        return 0.0
+
+
 def load_runtime_config() -> Dict[str, Any]:
     candidates: List[Path] = []
     env_cfg = os.environ.get("CHATCINEMA_CONFIG", "").strip()
     if env_cfg:
         candidates.append(Path(env_cfg))
+    candidates.append(Path.home() / ".config" / "fleetops" / "world_collector.json")
     candidates.append(REPO_ROOT / "Config" / "local.config.json")
     candidates.append(REPO_ROOT / "Config" / "example.config.json")
     for p in candidates:
@@ -58,16 +83,34 @@ _SERVER_CFG = _RUNTIME_CFG.get("server") if isinstance(_RUNTIME_CFG.get("server"
 
 REFRESH_INTERVAL_SEC = int(
     os.environ.get("HOME_COLLECTOR_INTERVAL_SEC")
+    or _RUNTIME_CFG.get("refresh_interval_sec")
     or _SERVER_CFG.get("refresh_interval_sec")
-    or 720
+    or 7200
 )
-DATA_DIR = Path(os.environ.get("HOME_COLLECTOR_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
-CACHE_DIR = Path(
-    os.environ.get(
-        "HOME_COLLECTOR_CACHE_DIR",
-        str(Path.home() / ".cache" / "chatcinema" / "world-pulse"),
-    )
-)
+
+
+def _default_data_dir() -> Path:
+    here_data = Path(__file__).resolve().parent / "data"
+    if here_data.is_dir():
+        return here_data
+    parent_data = Path(__file__).resolve().parent.parent / "data"
+    if parent_data.is_dir():
+        return parent_data
+    fleet_data = Path.home() / "FleetOps" / "data"
+    if fleet_data.is_dir():
+        return fleet_data
+    return here_data
+
+
+def _default_cache_dir() -> Path:
+    fleet_data = Path.home() / "FleetOps" / "data"
+    if fleet_data.is_dir():
+        return fleet_data / "cache"
+    return Path.home() / ".cache" / "chatcinema" / "world-pulse"
+
+
+DATA_DIR = Path(os.environ.get("HOME_COLLECTOR_DATA_DIR", str(_default_data_dir())))
+CACHE_DIR = Path(os.environ.get("HOME_COLLECTOR_CACHE_DIR", str(_default_cache_dir())))
 
 UA_BROWSER = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -90,10 +133,10 @@ _TR_CACHE: Dict[str, str] = {}
 _TR_CACHE_MAX = 512
 
 _WP_LOCK = threading.Lock()
-_WP_MEM: Dict[str, Any] = {"ts": 0.0, "payload": None}
+_WP_MEM: Dict[str, Any] = {"ts": 0.0, "mtime": 0.0, "month_day": "", "payload": None}
 
 _MA_LOCK = threading.Lock()
-_MA_MEM: Dict[str, Any] = {"ts": 0.0, "payload": None}
+_MA_MEM: Dict[str, Any] = {"ts": 0.0, "mtime": 0.0, "rotation_date": "", "payload": None}
 
 _DAEMON_LOCK = threading.Lock()
 _DAEMON_STARTED = False
@@ -120,6 +163,8 @@ _NEWS_FEEDS: List[Tuple[str, str, str, bool, int]] = [
 ]
 
 _MYSTERY_RSS_FEEDS: List[Tuple[str, str, str, bool, int]] = [
+    ("全球48h异象速报", "https://news.google.com/rss/search?q=(UFO+OR+UAP+OR+fireball+OR+meteor+OR+mysterious+lights)+when:2d&hl=en-US&gl=US&ceid=US:en", "ufo", False, 6),
+    ("华语新采奇闻", "https://news.google.com/rss/search?q=(%E4%B8%8D%E6%98%8E%E9%A3%9E%E8%A1%8C%E7%89%A9+OR+%E7%81%AB%E6%B5%81%E6%98%9F+OR+%E5%BC%82%E8%B1%A1+OR+%E6%80%AA%E8%B0%88)+when:3d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant", "ufo", True, 6),
     ("Google News UFO", "https://news.google.com/rss/search?q=UFO+OR+UAP+sighting+when:14d&hl=en-US&gl=US&ceid=US:en", "ufo", False, 5),
     ("Google News 灵异", "https://news.google.com/rss/search?q=haunted+OR+ghost+sighting+OR+paranormal+when:30d&hl=en-US&gl=US&ceid=US:en", "ghost", False, 4),
     ("Google News 神秘异象", "https://news.google.com/rss/search?q=mysterious+lights+sky+OR+fireball+sighting+when:14d&hl=en-US&gl=US&ceid=US:en", "ufo", False, 3),
@@ -131,6 +176,8 @@ _NOISE_WORDS = (
     "open source blog", "ghost.org", "newsletter", "ghostwriting",
     "call of duty", "ghost recon", "wikipedia", "dictionary",
     "merriam-webster", "cambridge", "gmail", "swedish band", "1995 film",
+    "lottery", "winning numbers", "pick 3", "pick 4", "powerball",
+    "mega millions", "jackpot", "whisky", "whiskey", "彩票", "中奖号码",
 )
 
 _GEO_KWS = (
@@ -162,6 +209,7 @@ def _data_file(filename: str) -> Path:
         DATA_DIR / filename,
         Path(__file__).resolve().parent / "data" / filename,
         REPO_ROOT / "data" / filename,
+        Path.home() / "FleetOps" / "data" / filename,
     ]
     for p in candidates:
         if p.is_file():
@@ -232,15 +280,19 @@ def detect_local_proxy() -> str:
             return str(_PROXY_CACHE["url"])
     cfg = load_runtime_config()
     scfg = cfg.get("server") if isinstance(cfg.get("server"), dict) else {}
-    explicit = (os.environ.get("CINEMA_LOCAL_PROXY") or str(scfg.get("local_proxy") or "")).strip()
+    explicit = (
+        os.environ.get("CINEMA_LOCAL_PROXY")
+        or str(cfg.get("local_proxy") or scfg.get("local_proxy") or "")
+    ).strip()
     candidates: List[str] = []
     if explicit:
         candidates.append(explicit)
     env_cands = os.environ.get("CINEMA_PROXY_CANDIDATES", "").strip()
+    cfg_cands = cfg.get("proxy_candidates") if isinstance(cfg.get("proxy_candidates"), list) else scfg.get("proxy_candidates")
     if env_cands:
         candidates.extend([c.strip() for c in env_cands.split(",") if c.strip()])
-    elif isinstance(scfg.get("proxy_candidates"), list):
-        candidates.extend([str(c).strip() for c in scfg["proxy_candidates"] if str(c).strip()])
+    elif isinstance(cfg_cands, list):
+        candidates.extend([str(c).strip() for c in cfg_cands if str(c).strip()])
     else:
         candidates.extend(["http://127.0.0.1:7893", "http://127.0.0.1:7890"])
     chosen = ""
@@ -384,6 +436,51 @@ def _parse_mymemory_response(raw: bytes) -> str:
         return ""
 
 
+def _polish_zh_via_light_llm(todo: List[str], timeout: float = 3.8) -> Dict[str, str]:
+    """Optional OpenAI-compatible lightweight local/cluster LLM translator when configured."""
+    cfg = load_runtime_config()
+    scfg = cfg.get("server") if isinstance(cfg.get("server"), dict) else {}
+    endpoint = (
+        os.environ.get("CHATCINEMA_LIGHT_LLM_URL")
+        or str(cfg.get("light_llm_url") or scfg.get("light_llm_url") or "")
+    ).strip()
+    if not endpoint or not todo:
+        return {}
+    model = (
+        os.environ.get("CHATCINEMA_LIGHT_LLM_MODEL")
+        or str(cfg.get("light_llm_model") or scfg.get("light_llm_model") or "qwen2.5-7b-instruct")
+    ).strip()
+    batch = todo[:16]
+    prompt = (
+        "请将以下国际新闻或天象目击标题逐行翻译为简洁流畅的现代中文（保留编号，每行一条，不加解释）：\n"
+        + "\n".join(f"{idx + 1}. {item}" for idx, item in enumerate(batch))
+    )
+    body = json.dumps({
+        "model": model,
+        "temperature": 0.1,
+        "max_tokens": 900,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return {}
+            doc = json.loads(resp.read(131072).decode("utf-8", errors="replace"))
+        content = str((((doc.get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
+        lines = [re.sub(r"^\s*\d+[\.、\)\s]+", "", ln).strip() for ln in content.splitlines() if ln.strip()]
+        if len(lines) != len(batch):
+            return {}
+        return {orig: zh for orig, zh in zip(batch, lines) if zh}
+    except Exception:
+        return {}
+
+
 def translate_titles_zh(titles: List[str], timeout: float = 5.0) -> Dict[str, str]:
     """Batch-translate non-Chinese titles via free key-less endpoints with LRU cache and fallback."""
     result: Dict[str, str] = {}
@@ -401,6 +498,17 @@ def translate_titles_zh(titles: List[str], timeout: float = 5.0) -> Dict[str, st
                 result[clean] = _TR_CACHE[clean]
             else:
                 todo.append(clean)
+
+    if todo:
+        llm_hits = _polish_zh_via_light_llm(todo, timeout=min(4.0, timeout))
+        if llm_hits:
+            with _TR_LOCK:
+                for orig, zh in llm_hits.items():
+                    result[orig] = zh
+                    if len(_TR_CACHE) >= _TR_CACHE_MAX:
+                        _TR_CACHE.clear()
+                    _TR_CACHE[orig] = zh
+            todo = [t for t in todo if t not in llm_hits]
 
     for start in range(0, min(len(todo), 48), 10):
         chunk = todo[start : start + 10]
@@ -794,11 +902,26 @@ def _region_label_for_coord(lat: float, lon: float) -> Tuple[str, str]:
     return "🌊", "印度洋上空"
 
 
+def _parse_utc_timestamp_ms(raw_ts: str) -> int:
+    txt = (raw_ts or "").strip()
+    if not txt:
+        return 0
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y%m%dT%H%M%SZ"):
+        try:
+            parsed = dt.datetime.strptime(txt, fmt).replace(tzinfo=dt.timezone.utc)
+            return int(parsed.timestamp() * 1000)
+        except ValueError:
+            continue
+    return _parse_pub_ms(txt)
+
+
 def _fetch_nasa_fireballs() -> List[Dict[str, Any]]:
     raw = _fetch_url_bytes("https://ssd-api.jpl.nasa.gov/fireball.api?limit=10&req-loc=true", timeout=7.0, max_bytes=131072)
     if not raw:
         return []
     out: List[Dict[str, Any]] = []
+    now_ms = int(time.time() * 1000)
+    cutoff_48h = now_ms - 48 * 3600 * 1000
     try:
         doc = json.loads(raw.decode("utf-8", errors="replace"))
         fields = doc.get("fields") or []
@@ -814,6 +937,8 @@ def _fetch_nasa_fireballs() -> List[Dict[str, Any]]:
             lat = float(lat_s) * (-1.0 if str(lat_d).upper() == "S" else 1.0)
             lon = float(lon_s) * (-1.0 if str(lon_d).upper() == "W" else 1.0)
             date_str = str(row[idx["date"]] or "")
+            pub_ms = _parse_utc_timestamp_ms(date_str)
+            is_fresh_48h = bool(pub_ms > 0 and pub_ms >= cutoff_48h)
             energy = row[idx.get("energy", -1)] if "energy" in idx else None
             impact_e = row[idx.get("impact-e", -1)] if "impact-e" in idx else None
             alt = row[idx.get("alt", -1)] if "alt" in idx else None
@@ -837,6 +962,9 @@ def _fetch_nasa_fireballs() -> List[Dict[str, Any]]:
                 "region_group": "uap_declassified",
                 "beacon_kind": "fireball",
                 "is_live": True,
+                "is_new": is_fresh_48h,
+                "badge_label": "NEW · 今日新采" if is_fresh_48h else "LIVE · NASA",
+                "published_ms": pub_ms,
                 "source": "NASA CNEOS Fireballs",
                 "country_flag": flag,
                 "location": loc_lbl,
@@ -855,10 +983,75 @@ def _fetch_nasa_fireballs() -> List[Dict[str, Any]]:
     return out
 
 
+_NOAA_VALID_TO_RE = re.compile(r"Valid\s+To:\s*(\d{4}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{4})\s*UTC", re.I)
+_NOAA_KINDEX_RE = re.compile(r"K-index\s+of\s+(\d+(?:\.\d+)?)", re.I)
+_NOAA_GSCALE_RE = re.compile(r"\b(G[1-5])\b")
+
+
+def _summarize_noaa_alert_zh(msg: str, kp_val: Optional[float], scale: str) -> str:
+    """Convert raw English NOAA SWPC alert blocks into concise, fluent Chinese."""
+    low = (msg or "").lower()
+    m_k = _NOAA_KINDEX_RE.search(msg or "")
+    m_g = _NOAA_GSCALE_RE.search(msg or "")
+    g_tag = f"（{m_g.group(1)} 级）" if m_g else ""
+    if m_k:
+        k_num = m_k.group(1)
+        if "warning" in low or "watch" in low:
+            return f"NOAA 空间天气预警：预计行星地磁指数达 Kp {k_num}{g_tag}，高纬极光带活跃"
+        return f"NOAA 实时磁暴警报：地磁指数突破 Kp {k_num}{g_tag}，极区短波与极光增强"
+    if "electron" in low:
+        return "NOAA 空间天气通报：地球同步轨道高能电子通量上升，卫星表面充电常规监测中"
+    if "proton" in low:
+        return "NOAA 太阳质子事件预警：高纬极区电离层吸收增强，极地航线短波通信注意扰动"
+    if "radio blackout" in low or "x-ray" in low:
+        return "NOAA 太阳耀斑电离层通报：向阳面高频无线电出现短暂衰减，地磁层持续监测中"
+    if _CJK_RE.search(msg or ""):
+        return _WS_RE.sub(" ", msg).strip()[:96]
+    kp_disp = f"Kp {kp_val:.2f}" if isinstance(kp_val, (int, float)) else scale
+    return f"NOAA 空间天气活跃通报：当前{scale}（{kp_disp}），高纬磁层扰动监测中"
+
+
+def _is_noaa_alert_active(alert_obj: Dict[str, Any], now_ms: int, kp_val: Optional[float]) -> bool:
+    msg = str(alert_obj.get("message") or "").strip()
+    if not msg or "CANCEL" in msg.upper():
+        return False
+    m_vt = _NOAA_VALID_TO_RE.search(msg)
+    if m_vt:
+        try:
+            vt_dt = dt.datetime.strptime(m_vt.group(1), "%Y %b %d %H%M").replace(tzinfo=dt.timezone.utc)
+            if int(vt_dt.timestamp() * 1000) < now_ms:
+                return False
+        except ValueError:
+            pass
+    issue_raw = str(alert_obj.get("issue_datetime") or "").strip()
+    if issue_raw:
+        issue_ms = _parse_utc_timestamp_ms(issue_raw)
+        if issue_ms <= 0:
+            return False
+        age_hours = (now_ms - issue_ms) / 3_600_000.0
+        if age_hours > 24.0:
+            return False
+        # Automatically clear subsided geomagnetic storm alerts older than 6h once live Kp returns below 4.0
+        if age_hours > 6.0 and isinstance(kp_val, (int, float)) and kp_val < 4.0 and "k-index" in msg.lower():
+            return False
+    elif isinstance(kp_val, (int, float)) and kp_val < 4.0 and "k-index" in msg.lower():
+        return False
+    return True
+
+
 def _fetch_noaa_space_weather() -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
-    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    sw: Dict[str, Any] = {"kp": None, "scale": "离线", "alert_summary": "暂未获取到 NOAA 最新空间天气简报", "updated_at": now_iso}
+    now_utc = _now_utc()
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_ms = int(now_utc.timestamp() * 1000)
+    sw: Dict[str, Any] = {
+        "kp": None,
+        "scale": "离线",
+        "alert_summary": "暂未获取到 NOAA 最新空间天气简报",
+        "active_alerts": 0,
+        "updated_at": now_iso,
+    }
     beacon: Optional[Dict[str, Any]] = None
+    kp_val: Optional[float] = None
     raw_kp = _fetch_url_bytes("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json", timeout=6.5, max_bytes=65536)
     if raw_kp:
         try:
@@ -889,41 +1082,49 @@ def _fetch_noaa_space_weather() -> Tuple[Dict[str, Any], Optional[Dict[str, Any]
         except Exception:
             pass
 
-    alert_msg = ""
+    active_zh_alert = ""
     raw_al = _fetch_url_bytes("https://services.swpc.noaa.gov/products/alerts.json", timeout=6.5, max_bytes=131072)
     if raw_al:
         try:
             alerts = json.loads(raw_al.decode("utf-8", errors="replace"))
-            if isinstance(alerts, list) and alerts:
-                msg = str(alerts[0].get("message") or "")
-                lines = [ln.strip() for ln in msg.splitlines() if ln.strip()]
-                keep = [ln for ln in lines if any(k in ln for k in ("WATCH:", "WARNING:", "ALERT:", "Geomagnetic", "Electron", "Proton", "K-index"))]
-                alert_msg = " · ".join(keep[:2])[:120] if keep else " ".join(lines[:2])[:120]
-                sw["alert_summary"] = alert_msg or sw["alert_summary"]
+            if isinstance(alerts, list):
+                fresh_alerts = [a for a in alerts[:16] if isinstance(a, dict) and _is_noaa_alert_active(a, now_ms, kp_val)]
+                sw["active_alerts"] = len(fresh_alerts)
+                if fresh_alerts:
+                    active_zh_alert = _summarize_noaa_alert_zh(str(fresh_alerts[0].get("message") or ""), kp_val, str(sw["scale"]))
         except Exception:
             pass
 
-    if sw["kp"] is not None or alert_msg:
+    if active_zh_alert:
+        sw["alert_summary"] = active_zh_alert
+    elif sw["kp"] is not None:
+        sw["alert_summary"] = f"地球磁层当前{sw['scale']}（实测 Kp {sw['kp']:.2f}）· 近 24 小时无活跃磁暴警报"
+
+    if sw["kp"] is not None or active_zh_alert:
         kp_txt = f"Kp {sw['kp']}" if sw["kp"] is not None else "活跃预警"
+        is_storm_new = bool(isinstance(kp_val, (int, float)) and kp_val >= 4.5)
         beacon = {
             "id": "live-noaa-aurora-oval",
             "region_group": "uap_declassified",
             "beacon_kind": "fireball",
             "is_live": True,
+            "is_new": is_storm_new,
+            "badge_label": "NEW · 今日新采" if is_storm_new else "LIVE · NOAA",
+            "published_ms": now_ms,
             "source": "NOAA SWPC",
             "country_flag": "🌌",
             "location": "北极地磁极光带 · 冰岛/挪威上空",
             "era": str(sw["updated_at"])[:16],
             "threat_tier": f"空间天气 · {sw['scale']}",
             "rating": 4 if (sw["kp"] or 0) >= 5.0 else 3,
-            "title": f"地磁异动：{kp_txt}（{sw['scale']}）",
+            "title": f"地磁态势：{kp_txt}（{sw['scale']}）",
             "taboo": "",
             "lat": 66.5,
             "lon": 14.0,
             "story": (
                 f"NOAA SWPC 空间天气中心最新实测地球行星级地磁指数 {kp_txt}，状态评级「{sw['scale']}」。\n\n"
-                f"最新通报：{alert_msg or '太阳风持续作用于地球磁层外缘'}。"
-                f"高纬冰岛、挪威与加拿大夜空易现极光帘幕与短波通信杂波。"
+                f"最新通报：{sw['alert_summary']}。"
+                f"高纬冰岛、挪威与加拿大夜空可持续观测极光带变化。"
             ),
             "metric": f"{kp_txt} · {sw['scale']}",
         }
@@ -961,12 +1162,59 @@ def _ma_cache_path() -> Path:
     return CACHE_DIR / "mystery_atlas_cache.json"
 
 
+def _fetch_gdelt_hotspots(limit: int = 12) -> List[Dict[str, Any]]:
+    """Fetch 24h global open-source intelligence headlines from GDELT Doc 2.0 JSON API."""
+    url = (
+        "https://api.gdeltproject.org/api/v2/doc/doc?"
+        "query=(conflict%20OR%20strait%20OR%20summit%20OR%20missile%20OR%20market%20OR%20earthquake)"
+        "&mode=ArtList&maxrecords=14&timespan=24h&sort=DateDesc&format=json"
+    )
+    raw = _fetch_url_bytes(url, timeout=5.5, max_bytes=384 * 1024)
+    if not raw:
+        return []
+    out: List[Dict[str, Any]] = []
+    try:
+        doc = json.loads(raw.decode("utf-8", errors="replace"))
+        for art in (doc.get("articles") or [])[: limit * 2]:
+            if not isinstance(art, dict):
+                continue
+            title = _strip_html(str(art.get("title") or ""))
+            if len(title) < 10:
+                continue
+            low_t = title.lower()
+            if any(bad in low_t for bad in _NOISE_WORDS):
+                continue
+            seen_date = str(art.get("seendate") or "")
+            pub_ms = _parse_utc_timestamp_ms(seen_date)
+            is_zh = not _needs_zh_translation(title)
+            out.append({
+                "source": "GDELT 全球开源情报",
+                "default_cat": "geopolitics",
+                "is_zh": is_zh,
+                "raw_title": title[:160],
+                "raw_desc": str(art.get("domain") or "")[:80],
+                "pub_ms": pub_ms,
+                "pub_raw": seen_date[:16],
+            })
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    return out
+
+
+def _collector_mode_label() -> str:
+    return "mac-local-autonomous" if (Path.home() / "FleetOps" / "data").is_dir() else "local-autonomous"
+
+
 def collect_world_pulse() -> Dict[str, Any]:
     geo = load_geography_base()
     gaz = geo.get("gazetteer") or []
-    now_ms = int(time.time() * 1000)
-    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    now_short = dt.datetime.now(dt.timezone.utc).strftime("%m-%d %H:%MZ")
+    now_utc = _now_utc()
+    now_cn = now_utc.astimezone(CST_TZ)
+    now_ms = int(now_utc.timestamp() * 1000)
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_short = now_utc.strftime("%m-%d %H:%MZ")
 
     def _fetch_rss_task(spec: Tuple[str, str, str, bool, int]) -> List[Dict[str, Any]]:
         lbl, url, cat, is_zh, lim = spec
@@ -979,8 +1227,9 @@ def collect_world_pulse() -> Dict[str, Any]:
     quakes: List[Dict[str, Any]] = []
     eonet_pts: List[Dict[str, Any]] = []
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         rss_futs = [pool.submit(_fetch_rss_task, spec) for spec in _NEWS_FEEDS]
+        gdelt_fut = pool.submit(_fetch_gdelt_hotspots, 10)
         mkt_fut = pool.submit(_fetch_yahoo_markets, geo)
         eq_fut = pool.submit(_fetch_usgs_earthquakes)
         eo_fut = pool.submit(_fetch_eonet_events)
@@ -989,6 +1238,10 @@ def collect_world_pulse() -> Dict[str, Any]:
                 raw_news.extend(fut.result(timeout=9))
             except Exception:
                 pass
+        try:
+            raw_news.extend(gdelt_fut.result(timeout=7))
+        except Exception:
+            pass
         try:
             markets, market_points, verdict = mkt_fut.result(timeout=9)
         except Exception:
@@ -1229,8 +1482,12 @@ def collect_world_pulse() -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "ok": True,
         "stale": not has_live_data,
-        "collector_mode": "local-autonomous",
+        "collector_mode": _collector_mode_label(),
+        "month_day": now_cn.strftime("%m-%d"),
+        "rotation_date": now_cn.strftime("%Y-%m-%d"),
         "updated_at": now_iso,
+        "updated_at_cst": now_cn.strftime("%Y-%m-%d %H:%M:%S CST"),
+        "live_timestamp_label": format_cst_live_label(now_cn),
         "macro_verdict": verdict,
         "counts": counts,
         "total_points": len(points),
@@ -1243,21 +1500,88 @@ def collect_world_pulse() -> Dict[str, Any]:
         "chokepoints": chokepoints_out,
         "recent_quakes": recent_quakes,
     }
+    wp_path = _wp_cache_path()
     if has_live_data:
-        _write_cache_atomic(_wp_cache_path(), payload)
+        _write_cache_atomic(wp_path, payload)
     with _WP_LOCK:
         _WP_MEM["ts"] = time.monotonic()
+        _WP_MEM["mtime"] = _file_mtime(wp_path)
+        _WP_MEM["month_day"] = payload["month_day"]
         _WP_MEM["payload"] = payload
     return payload
 
 
-def collect_mystery_atlas() -> Dict[str, Any]:
+_REGION_ROTATION_GROUPS = ("southeast_asia", "japan_korea", "world_folklore", "uap_declassified")
+
+
+def rotate_dossiers_for_date(dossiers: List[Dict[str, Any]], date_seed: str) -> List[Dict[str, Any]]:
+    """Deterministically rotate curated mystery dossiers by CST YYYY-MM-DD with regional diversity."""
+    if len(dossiers) <= 1:
+        return list(dossiers)
+    buckets: Dict[str, List[Dict[str, Any]]] = {rg: [] for rg in _REGION_ROTATION_GROUPS}
+    others: List[Dict[str, Any]] = []
+    for item in dossiers:
+        rg = str(item.get("region_group") or "")
+        if rg in buckets:
+            buckets[rg].append(item)
+        else:
+            others.append(item)
+    for rg, items in buckets.items():
+        items.sort(
+            key=lambda d: hashlib.sha256(f"{date_seed}:{rg}:{d.get('id', '')}".encode("utf-8")).hexdigest()
+        )
+    others.sort(
+        key=lambda d: hashlib.sha256(f"{date_seed}:other:{d.get('id', '')}".encode("utf-8")).hexdigest()
+    )
+    ordered_groups = sorted(
+        _REGION_ROTATION_GROUPS,
+        key=lambda rg: hashlib.sha256(f"group-order:{date_seed}:{rg}".encode("utf-8")).hexdigest(),
+    )
+    rotated: List[Dict[str, Any]] = []
+    max_len = max((len(v) for v in buckets.values()), default=0)
+    for idx in range(max_len):
+        for rg in ordered_groups:
+            if idx < len(buckets[rg]):
+                rotated.append(buckets[rg][idx])
+    rotated.extend(others)
+    return rotated
+
+
+def interleave_mystery_first_screen(
+    rotated_dossiers: List[Dict[str, Any]],
+    live_items: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Weave fresh <=48h live sightings (NEW / 今日新采) into top slots (#2, #4, #6...) among rotated dossiers."""
+    fresh_live = [it for it in live_items if it.get("is_new")]
+    older_live = [it for it in live_items if not it.get("is_new")]
+    if not fresh_live:
+        return list(rotated_dossiers) + list(live_items)
+    merged: List[Dict[str, Any]] = []
+    d_idx = 0
+    f_idx = 0
+    while d_idx < len(rotated_dossiers) and f_idx < min(len(fresh_live), 6):
+        merged.append(rotated_dossiers[d_idx])
+        d_idx += 1
+        merged.append(fresh_live[f_idx])
+        f_idx += 1
+    merged.extend(rotated_dossiers[d_idx:])
+    merged.extend(fresh_live[f_idx:])
+    merged.extend(older_live)
+    return merged
+
+
+def collect_mystery_atlas(rotation_date: Optional[str] = None) -> Dict[str, Any]:
     geo = load_geography_base()
     gaz = geo.get("gazetteer") or []
     base_doc = load_mystery_dossiers()
     dossiers = list(base_doc.get("dossiers") or [])
     ley_lines = list(base_doc.get("ley_lines") or [])
-    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_utc = _now_utc()
+    now_cn = now_utc.astimezone(CST_TZ)
+    now_ms = int(now_utc.timestamp() * 1000)
+    cutoff_48h = now_ms - 48 * 3600 * 1000
+    date_seed = (rotation_date or now_cn.strftime("%Y-%m-%d")).strip()
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def _fetch_m_rss(spec: Tuple[str, str, str, bool, int]) -> List[Dict[str, Any]]:
         lbl, url, dkind, is_zh, lim = spec
@@ -1343,23 +1667,33 @@ def collect_mystery_atlas() -> Dict[str, Any]:
             story = (zh_d if (zh_d and zh_d != raw_desc_trimmed) else raw_desc_trimmed)
         else:
             story = title
+        pub_ms = int(it.get("pub_ms") or 0)
+        is_fresh_48h = bool(pub_ms > 0 and pub_ms >= cutoff_48h)
+        if pub_ms > 0:
+            era_cn = dt.datetime.fromtimestamp(pub_ms / 1000.0, tz=CST_TZ).strftime("%m-%d %H:%M")
+            era_lbl = f"今日新采 · {era_cn}" if is_fresh_48h else f"{era_cn} CST"
+        else:
+            era_lbl = it["pub_raw"] or now_cn.strftime("%Y-%m-%d")
         live_items.append({
             "id": f"live-m-{hashlib.sha1((it['source'] + it['raw_title']).encode('utf-8')).hexdigest()[:10]}",
             "region_group": rgroup,
             "beacon_kind": bkind,
             "is_live": True,
+            "is_new": is_fresh_48h,
+            "badge_label": "NEW · 今日新采" if is_fresh_48h else "LIVE",
+            "published_ms": pub_ms,
             "source": it["source"],
             "country_flag": flag,
             "location": loc_lbl,
-            "era": it["pub_raw"] or now_iso[:10],
-            "threat_tier": "实时目击/快讯" if is_ufo else "灵异动态快讯",
-            "rating": 3,
+            "era": era_lbl,
+            "threat_tier": "NEW · 今日新采" if is_fresh_48h else ("实时目击/快讯" if is_ufo else "灵异动态快讯"),
+            "rating": 4 if is_fresh_48h else 3,
             "title": title[:54],
             "taboo": "",
             "lat": lat,
             "lon": lon,
             "story": story,
-            "metric": it["source"],
+            "metric": f"NEW · {it['source']}" if is_fresh_48h else it["source"],
         })
 
     live_stale = False
@@ -1382,7 +1716,10 @@ def collect_mystery_atlas() -> Dict[str, Any]:
         if img_map.get(did):
             dd["image_url"] = img_map[did]
         enriched_dossiers.append(dd)
-    dossiers = enriched_dossiers
+    dossiers = rotate_dossiers_for_date(enriched_dossiers, date_seed)
+    live_items.sort(key=lambda x: (0 if x.get("is_new") else 1, -int(x.get("published_ms") or 0)))
+    new_48h_count = sum(1 for x in live_items if x.get("is_new"))
+    first_screen = interleave_mystery_first_screen(dossiers, live_items)[:12]
 
     counts = {
         "southeast_asia": 0,
@@ -1390,6 +1727,7 @@ def collect_mystery_atlas() -> Dict[str, Any]:
         "world_folklore": 0,
         "uap_declassified": 0,
         "live_items": len(live_items),
+        "new_48h": new_48h_count,
         "ley_lines": len(ley_lines),
         "with_image": sum(1 for d in dossiers if d.get("image_url")),
     }
@@ -1401,11 +1739,17 @@ def collect_mystery_atlas() -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "ok": True,
         "stale": live_stale,
-        "collector_mode": "local-autonomous",
+        "collector_mode": _collector_mode_label(),
+        "month_day": now_cn.strftime("%m-%d"),
+        "rotation_date": date_seed,
+        "daily_seed": date_seed,
         "updated_at": now_iso,
+        "updated_at_cst": now_cn.strftime("%Y-%m-%d %H:%M:%S CST"),
+        "live_timestamp_label": format_cst_live_label(now_cn),
         "counts": counts,
         "live_counts": {
             "total_live": len(live_items),
+            "new_48h": new_48h_count,
             "fireballs": len(fireballs[:6]),
             "translated_en": translated_en,
             "rss_zh": zh_count,
@@ -1414,13 +1758,27 @@ def collect_mystery_atlas() -> Dict[str, Any]:
         "space_weather": space_weather,
         "total_dossiers": len(dossiers),
         "ley_lines": ley_lines,
+        "featured_first_screen": [
+            {
+                "id": it.get("id"),
+                "title": it.get("title"),
+                "is_live": bool(it.get("is_live")),
+                "is_new": bool(it.get("is_new")),
+                "badge_label": it.get("badge_label", ""),
+                "location": it.get("location"),
+            }
+            for it in first_screen
+        ],
         "dossiers": dossiers,
         "live_items": live_items,
     }
-    if live_items and not live_stale:
-        _write_cache_atomic(_ma_cache_path(), payload)
+    ma_path = _ma_cache_path()
+    if not live_stale:
+        _write_cache_atomic(ma_path, payload)
     with _MA_LOCK:
         _MA_MEM["ts"] = time.monotonic()
+        _MA_MEM["mtime"] = _file_mtime(ma_path)
+        _MA_MEM["rotation_date"] = date_seed
         _MA_MEM["payload"] = payload
     return payload
 
@@ -1441,7 +1799,7 @@ MAX_TRANSCODE_PER_CYCLE = 4
 _MEDIA_LOCK = threading.Lock()
 _TRANSCODE_SEM = threading.Semaphore(1)
 _HISTORY_LOCK = threading.Lock()
-_HISTORY_MEM: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_HISTORY_MEM: Dict[str, Any] = {}
 _HIST_CITIES_CACHE: Dict[str, Any] = {"path": "", "doc": None}
 _MYSTERY_IMG_MEM: Dict[str, Any] = {"ts": None, "map": {}}
 
@@ -1532,7 +1890,581 @@ _MYSTERY_WIKI_MAP: Dict[str, str] = {
     "uap-valensole-1965": "Valensole UFO incident",
     "uap-hessdalen-lights": "Hessdalen lights",
     "uap-hayu-marca-peru": "Hayu Marca",
+    "wf-cn-sanxingdui": "Sanxingdui",
+    "wf-cn-mogao-library-cave": "Mogao Caves",
+    "wf-cn-forbidden-city-zhenfei": "Forbidden City",
+    "wf-cn-tianchi-monster": "Heaven Lake",
+    "wf-cn-lop-nur-mystery": "Lop Nur",
+    "wf-cn-shennongjia-hominid": "Shennongjia",
+    "wf-cn-longyou-caves": "Longyou Caves",
+    "wf-cn-huashan-grottoes": "Tunxi District",
+    "sea-my-kellies-castle": "Kellie's Castle",
+    "sea-sg-bukit-timah-truss": "Bukit Timah",
+    "sea-id-mount-merapi-kraton": "Mount Merapi",
+    "sea-vn-hue-imperial-citadel": "Imperial City of Huế",
+    "sea-kh-angkor-ta-prohm": "Ta Prohm",
+    "jp-kyoto-kifune-ushi": "Kifune Shrine",
+    "jp-yonaguni-monument": "Yonaguni Monument",
+    "jp-unzen-old-hotel": "Mount Unzen",
+    "kr-gyeongju-cheomseongdae": "Cheomseongdae",
+    "kr-yeongdeok-hill-house": "Yeongdeok County",
+    "wf-bo-tiwanaku-puma-punku": "Pumapunku",
+    "wf-na-skeleton-coast": "Skeleton Coast",
+    "wf-uk-flannan-isles-lighthouse": "Flannan Isles Lighthouse",
+    "wf-mx-chichen-itza-kukulkan": "El Castillo, Chichen Itza",
+    "wf-ve-catatumbo-lightning": "Catatumbo lightning",
+    "uap-shag-harbour-1967": "Shag Harbour UFO incident",
+    "uap-jal-1628-alaska": "Japan Air Lines Cargo Flight 1628 incident",
 }
+
+_FOLKLORE_EXPANSION_DOSSIERS: List[Dict[str, Any]] = [
+    {
+        "id": "wf-cn-sanxingdui",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 四川广汉三星堆遗址",
+        "era": "公元前1600—前1100年",
+        "threat_tier": "上古青铜谜团",
+        "rating": 5,
+        "title": "三星堆祭祀坑：纵目青铜神面与通天神树之谜",
+        "taboo": "展馆内严禁使用闪光灯直射金杖与象牙微雕；民间敬畏古蜀祭祀器物，忌戏谑摹仿神巫手势。",
+        "lat": 30.9931,
+        "lon": 104.1986,
+        "story": "沉睡在成都平原鸭子河南岸的三星堆古城，自 1986 年与 2021 年先后揭开八座大型器物祭祀坑以来，彻底改写了世人对上古东亚文明的想象。坑内集中出土了高达 3.96 米的青铜神树、眼球柱状外凸达 16 厘米的青铜纵目面具、黄金权杖以及数以百计被集中焚烧砸毁后郑重掩埋的青铜神像与象牙。\n\n最令考古界困惑的是，如此璀璨庞大的神权古国为何在商末周初突然将全部宗庙重器毁坏深埋，且在中原浩如烟海的传世甲骨与竹书中几乎未留下一字半句的直接记载。直到西晋《华阳国志》才隐约提及古蜀王蚕丛“其目纵，始称王”，与地下沉睡三千年的青铜巨面惊人吻合，却无从解释其冶金配方与矿料万里迁徙路径。\n\n如今三星堆新一轮碳十四测年与跨学科金相研究仍在持续推进，关于古蜀先民迁徙往金沙遗址的灾变诱因——究竟是特大洪水、地震改道还是神权更迭——依旧是东方考古史上最具奇幻色彩的未解卷宗。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "上古青铜谜团"
+    },
+    {
+        "id": "wf-cn-mogao-library-cave",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 甘肃敦煌莫高窟第17窟",
+        "era": "11世纪初封存 / 1900年重现",
+        "threat_tier": "丝路千年秘窟",
+        "rating": 5,
+        "title": "敦煌藏经洞封门迷雾：五万卷古籍一夜隐匿之谜",
+        "taboo": "石窟壁画极度脆弱，严禁触摸彩塑或带入强光水汽；鸣沙山夜风轰鸣时忌单独偏离栈道。",
+        "lat": 40.0359,
+        "lon": 94.8042,
+        "story": "公元 1900 年盛夏，莫高窟道士王圆箓在清理第 16 窟甬道积沙时，敲击北壁听见空洞回响，揭开泥皮绘壁后竟发现一间仅数平方米的暗室（今第 17 窟），洞内从地面直顶窟顶密密麻麻塞满了自晋唐至北宋初年的佛经、道卷、摩尼教残页、吐蕃文书、星图与丝绸幡画逾五万件。\n\n这批跨越七个世纪、涵盖十余种失传古文字的无价文献，究竟在公元 1035 年前后因何缘故被僧众仓促封入暗壁并绘上壁画彻底隐去踪迹？百年来学界先后提出“躲避西夏兵燹说”“喀喇汗王朝东进避难说”与“废弃经卷集中供养瘗埋说”，却始终没有任何一纸题记写明封门当夜的真实变故。\n\n更富传奇色彩的是，为何此后西夏、蒙元近九百年间莫高窟香火不断，竟无一人察觉甬道一墙之隔藏着整座中古欧亚文明的记忆宝库。藏经洞的封闭真因至今位列丝绸之路头号历史悬案。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "丝路千年秘窟"
+    },
+    {
+        "id": "wf-cn-forbidden-city-zhenfei",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 北京故宫东路宁寿宫北侧",
+        "era": "明永乐至今 · 六百年深宫",
+        "threat_tier": "A级宫闱奇谈",
+        "rating": 4,
+        "title": "紫禁城红墙雷雨夜影与宁寿宫古井轶闻",
+        "taboo": "闭馆清场后严禁滞留未开放院落；古建筑群忌跨越警戒绳或向枯井投掷硬币杂物。",
+        "lat": 39.9197,
+        "lon": 116.4008,
+        "story": "拥有九千余间殿宇楼阁的北京故宫，自明永乐十八年建成以来历经两朝二十四帝与无数宫廷剧变。每逢盛夏闷雷骤雨之夜，东西六宫夹道与贞顺门珍妃井周边便在老北京民间流传着宫灯晃影、丝竹隐约与夜巡脚步的奇异传闻，其中尤以 1992 年雷雨天游客目击红墙掠影的故事流传最广。\n\n古建与物理学者曾对红墙显影假说做过矿物分析：故宫宫墙涂刷的朱砂红土富含四氧化三铁等磁性氧化物，民间遂衍生出“强雷电磁场耦合潮湿墙体记录瞬时光影”的都市传说；而声学研究人员则发现，狭长高耸的宫墙夹道在狂风掠过琉璃瓦脊与排水兽口时，极易产生类似人声呜咽与木履敲击的亥姆霍兹共振。\n\n尽管科学界早已澄清所谓“天然录像”并无实证，但深宫重门在暮色与飞雪中的肃穆气场，连同珍妃井口仅十寸宽的铁栓石栏，依然令这里成为华语世界最富历史沧桑感的宫闱怪谈地标。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "A级宫闱奇谈"
+    },
+    {
+        "id": "wf-cn-tianchi-monster",
+        "region_group": "world_folklore",
+        "beacon_kind": "ufo",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 吉林长白山火山口天池",
+        "era": "1903年地方志至当代目击",
+        "threat_tier": "火山深水异兽",
+        "rating": 4,
+        "title": "长白山天池水怪档案：海拔两千米火山湖的黑影破浪",
+        "taboo": "天池气象瞬息万变、湖水凛冽刺骨，严禁翻越火山口护栏或操控未报备无人机低空掠水。",
+        "lat": 42.0062,
+        "lon": 128.0572,
+        "story": "镶嵌在海拔 2189 米火山锥顶的长白山天池，最深处达 373 米，一年中有大半年冰封雪裹、水温极低、水生食物链极为贫瘠。然而自清光绪二十九年（1903 年）《长白山江冈志略》记载猎人目击“金黄色巨兽自水心昂首出水”以来，百余年间已有数十批气象员、边防人员与摄影师拍到不明生物在镜面湖心犁出长长人字形白浪。\n\n1980 年 8 月与 2005 年、2013 年夏季的多起集体目击尤为轰动：多名在天文峰顶观测的人员通过高倍望远镜看到体大如牛、头部乌黑发光的游动目标逆风疾行，速度远超水禽，旋即潜入深渊消失无踪，岸边却从未打捞到大型未知水生脊椎动物遗骸。\n\n生态学家曾提出棕熊或东北虎横渡火山口湖、大群冷水虹鳟聚群翻花、水下温泉气泡翻涌乃至火山湖特殊光学海市蜃楼等解释，但至今没有任何一种假说能完全覆盖全部近距影像，令这座中朝界湖始终笼罩着神秘面纱。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "火山深水异兽"
+    },
+    {
+        "id": "wf-cn-lop-nur-mystery",
+        "region_group": "world_folklore",
+        "beacon_kind": "ufo",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 新疆若羌罗布泊雅丹无人区",
+        "era": "1980年科考失踪悬案",
+        "threat_tier": "S级生命禁区",
+        "rating": 5,
+        "title": "罗布泊干涸耳廓与库木塔格迷雾：无人区科考失踪悬案",
+        "taboo": "罗布泊腹地系国家级自然保护与高危无人区，严禁任何未经法定审批的私自穿越探险！",
+        "lat": 40.1667,
+        "lon": 90.5833,
+        "story": "在卫星俯瞰图上宛如一只巨大人类耳廓的罗布泊，曾是孕育楼兰古国与小河墓地船棺文明的西域大泽，干涸后化作遍布坚硬盐壳与迷宫般风蚀雅丹的死亡瀚海。1980 年 6 月 17 日，著名科学家彭加木率队考察至库木塔格沙漠东缘苦井沟一带，在留下“我往东去找水井”的铅笔字条后孤身走入烈日沙暴，军民出动直升机与数百人拉网搜寻数次竟未能寻获遗踪。\n\n由于搜救范围极广却毫无线索，互联网时代围绕罗布泊衍生出“双鱼玉佩镜像”等充满科幻色彩的都市怪谈；而在真实地理考察记录中，罗布泊夏季地表温度可逾 70℃、流沙移动剧烈，强磁异常带与冷暖气流折射产生的多重海市蜃楼足以令经验最丰富的向导瞬间迷失方位。\n\n小河墓地出土的微笑干尸与千年麻黄枝巫术遗存，更添上古西域荒原的苍凉诡谲。这片“死亡之海”至今仍是探险史与民俗奇谈交织的禁忌坐标。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "S级生命禁区"
+    },
+    {
+        "id": "wf-cn-shennongjia-hominid",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 湖北神农架原始林区板壁岩",
+        "era": "1974—1981 大规模科考至今",
+        "threat_tier": "原始林海迷踪",
+        "rating": 4,
+        "title": "神农架板壁岩“野人”毛发与竹林大脚印科考卷宗",
+        "taboo": "高山箭竹林常年云雾锁谷且多毒蛇黑熊，严禁离开生态步道深入无人核心保护区。",
+        "lat": 31.4647,
+        "lon": 110.3056,
+        "story": "绵延鄂西群山之巅的神农架保留着北纬 31° 罕见的第四纪冰川孑遗原始冷杉与箭竹林海，白化动物（白熊、白麂、白蛇）频频现身。自《山海经》与明清方志记载“毛人”以来，1976 年 5 月六名林区干部在夜间行车途中近距照见一尊通体棕红长毛、直立行走且无尾的高大奇异生物，直接触发了中科院组织的历时数年大规模鄂西北奇异动物科学考察。\n\n考察队在海拔 2600 米的板壁岩高山草甸与烂泥洼一带先后浇铸到长达 42 厘米、步幅逾两米的类人赤足石膏脚印模型，采集到数千根髓质结构异于已知熊猴的红棕色毛发，并发现用竹枝扭编成的简陋窝巢，但始终未能捕获活体或完整骨骼标本。\n\n古人类学者曾探讨巨猿残存后裔的微弱可能，动物学家则倾向于直立觅食的变异棕熊或大型短尾猴误认。无论真相如何，云雾缭绕的板壁岩奇石阵至今留存着半个世纪的未解科考传奇。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "原始林海迷踪"
+    },
+    {
+        "id": "wf-cn-longyou-caves",
+        "region_group": "world_folklore",
+        "beacon_kind": "ufo",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 浙江衢州龙游凤凰山石窟",
+        "era": "1992年抽水重现 · 年代成谜",
+        "threat_tier": "地下几何迷宫",
+        "rating": 5,
+        "title": "龙游地下巨型石窟群：无一字记载的斜面擎天石室",
+        "taboo": "洞内湿度高且保留千年原始岩柱应力平衡，严禁敲击鱼尾形承重石柱或攀爬斜壁。",
+        "lat": 29.0619,
+        "lon": 119.1817,
+        "story": "1992 年 6 月，浙江龙游四位村民用四台抽水机连续十七昼夜抽干村口被称作“无底塘”的深潭，水面退去后竟露出一座由人工一凿一斧掏空的宏伟地下红砂岩大厅。随后在方圆不到一平方公里的凤凰山丘陵地下，接连探明 24 座彼此仅隔数十厘米薄壁却互不凿穿、倾角精准一致的巨型金字塔状斜顶石窟。\n\n整组石窟累计开凿搬运岩石逾百万立方米，洞壁满布整齐划一的平行斜凿纹，石柱截面呈精密力学计算的熨斗形以抵御穹顶塌方；然而令人匪夷所思的是，抽干潭水后洞内既无火把烟熏痕迹、无墓葬骸骨、无摩崖造像，二十四史与历代衢州地方志中更找不到半句营造记录。\n\n学界围绕“越王勾践秘密屯兵库”“汉代采石场改建王陵废址”或“道教洞天秘所”争论三十余年仍无定论，百万方红砂岩的去向至今成谜。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "地下几何迷宫"
+    },
+    {
+        "id": "wf-cn-huashan-grottoes",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇨🇳",
+        "location": "中国 · 安徽黄山屯溪新安江畔花山谜窟",
+        "era": "晋唐古凿 · 2000年发现",
+        "threat_tier": "新安江底暗宫",
+        "rating": 4,
+        "title": "徽州花山谜窟：潜伏新安江底的三十六座无名巨洞",
+        "taboo": "部分洞厅直接延伸至新安江河床水位线以下，游览须循灯光栈道，勿入未开放支洞。",
+        "lat": 29.7347,
+        "lon": 118.4142,
+        "story": "北纬 30° 线上与龙游石窟遥相呼应的徽州花山谜窟，隐匿于屯溪新安江沿岸青山腹地，目前已探明 36 座大小石窟。其中第 35 号“地下宫殿”总面积逾一万两千平方米，由二十六根周长十余米的巨型异形岩柱撑起高阔穹顶，洞中套洞、水中有潭，甚至部分厅室延伸至新安江河床之下却滴水不漏。\n\n对洞内残存木炭与钟乳石皮壳的测年指向距今约 1500 至 1700 年前的晋唐之际，但在文风鼎盛、族谱碑刻记事巨细靡遗的古徽州，如此浩大费时的人工地下工程竟然同样在史籍中彻底隐形，连清运出的数百万吨石料也不知所踪。\n\n每当人在主厅中央击掌说话，四壁斜面便会叠加出奇特的多重回声与扩音共鸣，关于古人究竟为何在江底开凿这片不见天日的迷宫，至今仍是皖南山水间的一大奇案。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "新安江底暗宫"
+    },
+    {
+        "id": "sea-my-kellies-castle",
+        "region_group": "southeast_asia",
+        "beacon_kind": "ghost",
+        "country_flag": "🇲🇾",
+        "location": "马来西亚 · 霹雳州华都牙也近打河畔",
+        "era": "1915—1926 未竟古堡",
+        "threat_tier": "A级南洋古堡",
+        "rating": 4,
+        "title": "凯利古堡 Kellie's Castle：丛林暗道与回廊踱步的庄园主",
+        "taboo": "古堡地下酒窖与逃生暗道湿滑幽暗，日落闭园后忌在二楼摩尔拱廊独自停留呼唤。",
+        "lat": 4.475,
+        "lon": 101.0878,
+        "story": "坐落在霹雳州橡胶林与近打河岸高地上的凯利古堡，由苏格兰橡胶种植园大亨威廉·凯利·史密斯于 1915 年动工兴建，融合了苏格兰堡垒、摩尔式马蹄拱窗与南印度砖石工艺，甚至预留了马来亚第一部电梯井与多条通往河岸印度庙的地下秘道。然而施工期间西班牙流感突袭营地夺走大批工匠性命，1926 年凯利本人也在远赴里斯本采购电梯设备途中突发肺炎暴毙，古堡自此永远停格在未完工状态。\n\n近百年来，周边居民与夜间值守人员屡次传出在二楼悬空拱廊看见身着殖民时期白色亚麻西装的高瘦洋人凭栏远眺，以及孩童房间门口闪过小女孩身影的目击谈；二战日占时期古堡附近曾发生处决惨剧，更令地窖与螺旋暗梯笼罩上一层阴郁气息。\n\n如今马来西亚遗产部门将白昼的凯利古堡修缮为历史文化景区，但那口空悬百年的电梯竖井与不知通向何处的封死暗道，仍是南洋最著名的英殖时代灵异地标。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "A级南洋古堡"
+    },
+    {
+        "id": "sea-sg-bukit-timah-truss",
+        "region_group": "southeast_asia",
+        "beacon_kind": "ghost",
+        "country_flag": "🇸🇬",
+        "location": "新加坡 · 武吉知马自然保护区与旧铁道桥",
+        "era": "1932年铁桥 · 二战激战地",
+        "threat_tier": "热带雨林夜忌",
+        "rating": 4,
+        "title": "武吉知马旧铁道黑桥：夜雾雨林中的末班蒸汽幻听",
+        "taboo": "夜间穿行铁路绿廊切忌捡拾树根旁供品或回应林间陌生呼名；遇浓雾白花香应安静快步离开。",
+        "lat": 1.3408,
+        "lon": 103.7819,
+        "story": "横跨武吉知马路上空的黑色铸铁桁架铁路桥建于 1932 年，曾是连接新加坡丹戎巴葛与马来半岛老火车干线的咽喉，紧邻的新加坡最高自然制高点武吉知马山更在 1942 年 2 月爆发过二战守岛战役最惨烈的昼夜肉搏战。2011 年末班列车停运后，锈迹斑斑的铁梁与两侧幽深次生雨林化作夜跑者与民俗爱好者的试胆路线。\n\n新加坡民间流传，深夜子时走过黑铁桥中段的人偶尔会听见早已拆除铁轨的方向传来沉重蒸汽机车轰鸣与铁轮摩擦声；而在紧邻山麓的老橡胶林径，马来民俗中的白衣红花香女灵 Pontianak 与二战行军残影更是狮城德士司机耳熟能详的夜谈题材。\n\n白天的铁道走廊如今已是绿意盎然的市民生态步道，唯独入夜零星路灯照不到的桥腹阴影下，潮湿热带季风穿过钢梁缝隙的低沉哨音依旧令人背脊发凉。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "热带雨林夜忌"
+    },
+    {
+        "id": "sea-id-mount-merapi-kraton",
+        "region_group": "southeast_asia",
+        "beacon_kind": "ghost",
+        "country_flag": "🇮🇩",
+        "location": "印尼 · 中爪哇日惹默拉皮活火山",
+        "era": "马打兰王朝至今 · 神圣轴线",
+        "threat_tier": "火山灵界王廷",
+        "rating": 5,
+        "title": "默拉皮火山无形王廷：爪哇神圣轴线北端的守山祭司",
+        "taboo": "登山严禁穿戴南洋海神禁忌的刺眼青绿色衣物，更不可在熔岩残迹村落大声喧哗或带走火山石。",
+        "lat": -7.5407,
+        "lon": 110.4457,
+        "story": "终年冒着硫磺白烟的默拉皮火山（意为“火焰之山”）是印尼最活跃、最危险的层状活火山，在爪哇传统宇宙观中，它与日惹苏丹王宫及印度洋南海女王神殿共同串起一条南北笔直贯通的“神圣灵界中轴线”。当地人深信火山口内部平行存在着一座肉眼不可见的庞大无形王廷（Kraton Merapi），由山灵统率无形兵马护佑或惩戒人间。\n\n数百年来，日惹王室世代委任“火山守门人（Juru Kunci）”专职倾听山体低频脉动与梦境征兆，每年定期攀上火山腹地举行隆重的 Labuhan 献祭礼。2010 年大喷发前夕，年逾八旬的传奇守门人马里占爷爷坚持留在基纳赫焦村旧居履行祭司职责直至在火山碎屑流中殉职、遗体保持虔诚跪拜姿态的往事，震撼了整个东南亚。\n\n如今被火山灰吞没的旧村已辟为纪念遗址，浓雾笼罩的焦黑熔岩沟壑间，甘美兰铜锣幻听与守山火光传说依旧世代相传。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "火山灵界王廷"
+    },
+    {
+        "id": "sea-vn-hue-imperial-citadel",
+        "region_group": "southeast_asia",
+        "beacon_kind": "ghost",
+        "country_flag": "🇻🇳",
+        "location": "越南 · 承天顺化阮朝紫禁城",
+        "era": "1804—1945 皇城 · 1968战火",
+        "threat_tier": "A级古都夜禁",
+        "rating": 4,
+        "title": "顺化大内紫禁城：香江夜雾中的残殿雅乐与午门回声",
+        "taboo": "古皇城废墟草丛多砖井残垣，夜间切忌擅闯未照明断壁或对着神龛牌位拍照戏谑。",
+        "lat": 16.4698,
+        "lon": 107.5784,
+        "story": "依傍香江北岸建造的顺化皇城，是越南阮朝十三代帝王的都城，规制仿照北京紫禁城设护城河、午门、太和殿与后宫院落。在长达百余年的王朝兴衰、法国殖民炮火以及 1968 年新春战役长达二十六天的逐屋巷战中，大内紫禁城过半木构宫殿化为焦土，护城河与荒草庭院掩埋了无数宫人、禁军与平民的往事。\n\n顺化老城居民世代流传，每逢农历七月细雨绵绵的夜晚，空无一人的阅是堂古戏台与延寿宫断垣方向会飘出幽微的宫廷雅乐（Nhã nhạc）琵琶拍板声；而在午门城楼与显仁门一带执勤的夜班守卫，也常提及听见整齐划一的旧式步履掠过青石板路，举灯照射却只有斑驳树影与青苔城砖。\n\n历经数十年联合国教科文组织修复工程，白天的顺化皇城重现金色琉璃风华，但大片仍留存弹孔与焦痕的残垣荒园，入夜后依然弥漫着深沉的王朝旧梦气息。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "A级古都夜禁"
+    },
+    {
+        "id": "sea-kh-angkor-ta-prohm",
+        "region_group": "southeast_asia",
+        "beacon_kind": "ghost",
+        "country_flag": "🇰🇭",
+        "location": "柬埔寨 · 暹粒吴哥古迹塔普伦寺",
+        "era": "1186年建寺 · 巨树吞城",
+        "threat_tier": "巨树神庙秘境",
+        "rating": 4,
+        "title": "吴哥塔普伦寺：木棉巨根缠绕的回音冥想室与丛林神灵",
+        "taboo": "严禁在回音石室以外敲打砂岩浮雕，日落清场后切勿滞留雨林石廊以免惊扰护寺 Neak Ta。",
+        "lat": 13.4348,
+        "lon": 103.8891,
+        "story": "由高棉国王阇耶跋摩七世于 1186 年为纪念母亲而兴建的塔普伦寺，在吴哥王朝迁都废弃后被热带雨林吞噬了近五个世纪。粗壮如巨蟒的吉贝木棉与绞杀榕气根顺着砂岩塔顶盘错垂落，将整座神庙死死箍在树根与巨石的角力平衡之中，一旦砍树庙宇便会瞬间坍塌。\n\n寺内中央藏有一间令声学专家啧啧称奇的“敲胸回音塔室”：游客站在特定石砖上拍击自己胸膛，整座石塔会发出低沉如洪钟战鼓般的轰鸣共振，而在同一室内拍手、跺脚或呼喊却完全激不起同样回响。当地高棉守林人相信每株百年巨榕都栖息着护法神灵（Neak Ta），夜幕降临时长廊深处常有白雾凝聚成仙女阿普莎拉舞姿。\n\n在晨曦薄雾与暮色鸦啼交替之际，塔普伦寺石缝间窥伺的微笑佛面与虬结树影，完美诠释了东南亚古文明遗迹摄人心魄的神秘美学。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "巨树神庙秘境"
+    },
+    {
+        "id": "jp-kyoto-kifune-ushi",
+        "region_group": "japan_korea",
+        "beacon_kind": "ghost",
+        "country_flag": "🇯🇵",
+        "location": "日本 · 京都左京区鞍马山麓贵船神社奥宫",
+        "era": "平安时代至今 · 丑时参拜源流",
+        "threat_tier": "A级古典咒传",
+        "rating": 5,
+        "title": "京都贵船神社奥宫：千年杉林深处的“丑时参拜”发源地",
+        "taboo": "严禁在神木上钉任何器物（毁损古杉属违法重罪）；深夜勿擅入奥宫暗林惊扰山间祭场。",
+        "lat": 35.1264,
+        "lon": 135.7629,
+        "story": "沿京都鸭川源头溯溪深入鞍马山谷，两侧朱红献灯夹道的贵船神社是供奉水神高龗神的千年古社，而再往上游幽暗杉木林步行数百米的“奥宫”，不仅地下封印着传说严禁窥视的“船形石”，更是日本古典怪谈与能剧《铁轮》中“丑时参拜（丑の刻参り）”传说的正统发源地。\n\n据平安时代《平家物语·剑卷》记载，宇治桥姬因嫉恨负心人，在贵船神明指点下头戴插满三支燃烛的铁三脚架、身披白衣、面涂朱丹，于万籁俱寂的丑时（凌晨一时至三时）潜入深林将五寸铁钉锤入神杉，且往返途中绝不能被任何活人撞见，否则咒力反噬。江户至近代果真多次在奥宫古杉树皮上发现陈年铁钉孔痕。\n\n白昼的贵船溪谷清泉潺潺、水占卜签诗风雅迷人，但一过黄昏山雾漫过参道巨杉，奥宫深处隔绝尘世的凛冽灵气仍让无数民俗学者心生敬畏。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "A级古典咒传"
+    },
+    {
+        "id": "jp-yonaguni-monument",
+        "region_group": "japan_korea",
+        "beacon_kind": "ufo",
+        "country_flag": "🇯🇵",
+        "location": "日本 · 冲绳与那国岛南岸海底遗迹",
+        "era": "1986年潜水发现 · 万年前海侵",
+        "threat_tier": "深海巨石迷城",
+        "rating": 5,
+        "title": "与那国岛海底阶梯巨石：沉没太平洋黑潮下的几何祭坛",
+        "taboo": "该海域正处黑潮强流交汇带、暗流汹涌，非持有高阶流潜资质并随当地向导严禁下潜！",
+        "lat": 24.4328,
+        "lon": 123.0114,
+        "story": "1986 年冬季，潜水教练新嵩喜八郎在琉球群岛最西端的与那国岛南侧新川鼻海域寻找双髻鲨观察点时，意外在水下 5 至 25 米的蔚蓝深海中撞见一座长达 150 米、宽约 40 米、高近 27 米的庞大阶梯状砂岩平台。岩体表面遍布近乎垂直切割的 90 度直角露台、笔直排水沟槽、对称双巨石门以及貌似巨龟与人面轮廓的石雕结构。\n\n琉球大学海洋地质学者木村政昭团队历经十余年测绘认为，这些规则的直角台阶、护墙与柱洞极可能是距今一万年前末次冰期海平面尚未抬升时由史前人类加工修筑的陆上祭祀城址；而另一派构造地质学家则主张砂岩层理在太平洋板块强震与黑潮急流长期冲刷下亦能剥离出平直阶梯。\n\n无论系失落古陆遗构还是大自然鬼斧神工，当潜水员顺着黑潮掠过幽蓝水底的直角石阶时，那种仿佛闯入远古神殿废墟的压迫感堪称东亚海域一绝。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "深海巨石迷城"
+    },
+    {
+        "id": "jp-unzen-old-hotel",
+        "region_group": "japan_korea",
+        "beacon_kind": "ghost",
+        "country_flag": "🇯🇵",
+        "location": "日本 · 长崎岛原半岛云仙地狱温泉乡",
+        "era": "江户殉教史 · 1991火山碎屑流",
+        "threat_tier": "硫磺雾谷奇谈",
+        "rating": 4,
+        "title": "云仙地狱硫磺白雾：沸腾喷气孔与雾夜温泉古道回响",
+        "taboo": "地狱谷地壳薄脆、喷气温度逾百摄氏度且含高浓度硫化氢，严禁跨越木栈道踏入灰白泥沼。",
+        "lat": 32.7397,
+        "lon": 130.2628,
+        "story": "位于长崎岛原半岛中央的云仙岳，脚下遍布三十余处终日嘶鸣喷涌乳白蒸汽的强酸性硫磺泥泉，空气中弥漫着浓烈刺鼻的硫磺味，自古便被称为“云仙地狱”。17 世纪江户幕府禁教时期，此处沸腾的滚泉曾发生过多起令人战栗的潜伏教徒受刑惨剧，清叫地狱、阿鼻地狱等名称沿用至今。\n\n1991 年云仙普贤岳更爆发致命火山碎屑流，吞没山麓房舍与驻守记者。当地老温泉旅馆与夜班巴士司机间一直流传着：每逢浓雾锁山、能见度不足五米的深夜，白烟翻滚的地狱栈道深处偶尔会映出提着旧式灯笼缓步穿行的队列轮廓，走近时却只有滚烫泉眼咕嘟翻泡的声响。\n\n如今云仙温泉乡是九州知名的避暑胜地，但立于寸草不生的苍白硫磺岩坡间仰望活火山穹顶，生死交界般的荒凉气场依然扑面而来。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "硫磺雾谷奇谈"
+    },
+    {
+        "id": "kr-gyeongju-cheomseongdae",
+        "region_group": "japan_korea",
+        "beacon_kind": "ufo",
+        "country_flag": "🇰🇷",
+        "location": "韩国 · 庆尚北道庆州月城瞻星台与鸡林",
+        "era": "公元7世纪新罗善德女王时期",
+        "threat_tier": "千年星象秘石",
+        "rating": 4,
+        "title": "庆州瞻星台与鸡林夜光：新罗古坟群上空的千年天象异录",
+        "taboo": "大陵苑王陵草坡与千年石台严禁攀爬踩踏；夜间穿行鸡林古木群请保持肃静。",
+        "lat": 35.8347,
+        "lon": 129.219,
+        "story": "矗立在千年古都庆州王陵平原中央的瞻星台，建于新罗善德女王在位期间（7 世纪），由 362 块精密打磨的花岗岩石块垒砌成高 9.17 米的优雅曲颈瓶状石塔，精准暗合阴历一年日数、二十四节气与二十八星宿。紧邻石台南侧的“鸡林”幽暗古槐林，则是《三国遗事》记载新罗金氏王族始祖金阏智随紫云白光与金盒自天降临树梢的神话圣林。\n\n令人称奇的是，《三国史记》与《朝鲜王朝实录》跨越多朝详尽收录了庆州与岭南夜空出现的数十起异常天象——包括悬停不动的赤白圆盘如洗脸铜盆、昼现飞行的发光瓮器以及伴随雷鸣坠入鸡林方向的火光，其形态描述竟与现代 UAP 观测档案高度神似。\n\n每当夜幕低垂、连绵起伏的巨型草冢群亮起幽柔地灯，孤立旷野千余年历经强震不倒的瞻星台，仿佛仍在凝视着新罗星官曾仰望的苍穹。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "千年星象秘石"
+    },
+    {
+        "id": "kr-yeongdeok-hill-house",
+        "region_group": "japan_korea",
+        "beacon_kind": "ghost",
+        "country_flag": "🇰🇷",
+        "location": "韩国 · 庆尚北道盈德郡长沙海滩山坡",
+        "era": "1950年登陆战 · 1980年代荒废",
+        "threat_tier": "韩国三大凶宅",
+        "rating": 4,
+        "title": "盈德海岬废弃洋楼：长沙海岸绝壁上的韩国三大心灵禁地",
+        "taboo": "海岬老旧建筑结构风化严重且已拆除部分危墙，切勿夜间翻越海岸围挡涉险。",
+        "lat": 36.2836,
+        "lon": 129.3769,
+        "story": "俯瞰东海波涛的庆尚北道盈德郡长沙里海岸山坡上，曾矗立着一栋白色二层西式洋楼，与京畿道昆池岩精神病院、忠清北道堤川花园餐厅并称韩国现代民俗公认的“三大凶宅”。该地紧邻 1950 年 9 月长沙里登陆战滩头——当年七百余名平均年龄仅十七岁的学徒兵在此冒死抢滩牵制敌军，伤亡惨重。\n\n洋楼于 1980 年代建成经营海景餐厅后不久，历任店主与租户便接连遭遇怪病或生意破败而仓促弃屋远走。此后三十余年间，韩国各大电视台《深夜怪谈会》与灵异探险摄制组多次赴现场实测，频繁录到无风紧闭门扇撞击、地下室莫名冷流与酷似军靴踏过碎石的声响。\n\n尽管当地政府近年结合长沙登陆战纪念公园整治拆除了濒临坍塌的旧屋残体，但每逢秋季海雾漫上绝壁松林，关于学徒兵归乡残影的传说仍在东海岸流传。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "韩国三大凶宅"
+    },
+    {
+        "id": "wf-bo-tiwanaku-puma-punku",
+        "region_group": "world_folklore",
+        "beacon_kind": "ufo",
+        "country_flag": "🇧🇴",
+        "location": "玻利维亚 · 拉巴斯高原普玛彭古巨石遗址",
+        "era": "公元500—950年 · 海拔3850米",
+        "threat_tier": "高原巨石拼图",
+        "rating": 5,
+        "title": "普玛彭古 Puma Punku：安第斯高原本无轮铁时代的精密H形模组巨石",
+        "taboo": "海拔近四千米极易高原反应，严禁踩踏散落的H形安山岩精雕构件或刮擦凹槽铜扣痕。",
+        "lat": -16.5617,
+        "lon": -68.6799,
+        "story": "坐落在的喀喀湖南岸海拔 3850 米荒凉高原上的普玛彭古（意为“美洲狮之门”），是前印加蒂亚瓦纳科文明留下的最不可思议建筑废墟。荒原上散落着单块重达 130 余吨的红砂岩基座与坚硬无比的灰色安山岩预制构件——其中最著名的成排“H形石块”尺寸如同现代数控机床批量浇铸，转角内凹呈锐利直角，接缝连剃须刀片都难以插入。\n\n在没有铁器、没有轮车也没有已知书写图纸的年代，高原工匠不仅将百吨巨石自十余公里至九十公里外的采石场跨湖翻山运抵此地，还在石块交接槽内现场熔铸“铜砷镍三元青铜工字扣”实现抗震锁合。后世印加人初见这片早已崩塌千年的废墟时大为震撼，在神话中称其为创世神维拉科查一夜之间用神力筑就的圣殿。\n\n究竟是何种超级古震或湖啸将整座神庙如同积木般震碎抛散，至今仍是南美考古与古工程学界争论不休的传奇现场。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "高原巨石拼图"
+    },
+    {
+        "id": "wf-na-skeleton-coast",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇳🇦",
+        "location": "纳米比亚 · 大西洋骷髅海岸沙漠带",
+        "era": "15世纪航海时代至今",
+        "threat_tier": "S级航海坟场",
+        "rating": 5,
+        "title": "纳米比亚骷髅海岸：深入大漠腹地的幽灵沉船与地狱之门海雾",
+        "taboo": "海滩与纳米布沙漠交界终年冷雾弥漫、方圆百里滴水全无，无卫星定位与四驱车队绝不可孤身入内。",
+        "lat": -20.1167,
+        "lon": 13.0667,
+        "story": "绵延纳米比亚北部五百公里的大西洋岸线，被古老桑族布须曼人敬畏地称为“神明盛怒时造就的土地”，葡萄牙航海家则径直称之为“地狱之门”。冰冷的本格拉寒流与炽热的纳米布沙漠热风在此日夜碰撞，催生出一年超过两百天笼罩海面的浓密死雾、暗礁与狂暴离岸浪，数百年间吞噬了上千艘帆船、邮轮与潜艇。\n\n最诡异的景象莫过于行走在远离海浪数百米乃至数公里的金色沙丘腹地时，浓雾中会冷不防浮现出一艘完整倾斜的巨大钢铁轮船残骸（如 1909 年触礁后因海岸沙洲持续向大洋推进而被“困在沙漠中央”的爱德华·博伦号），船舱周围散落着鲸鱼肋骨与当年侥幸登岸却最终渴死在无垠沙海中的水手遗迹。\n\n时至今日，锈蚀斑驳的船壳在海雾风沙吹拂下发出空洞低鸣，宛如大航海时代永不落幕的幽灵船墓园。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "S级航海坟场"
+    },
+    {
+        "id": "wf-uk-flannan-isles-lighthouse",
+        "region_group": "world_folklore",
+        "beacon_kind": "ghost",
+        "country_flag": "🇬🇧",
+        "location": "英国 · 苏格兰外赫布里底法兰南群岛",
+        "era": "1900年12月三名守塔人蒸发案",
+        "threat_tier": "北大西洋悬案",
+        "rating": 5,
+        "title": "法兰南群岛孤岛灯塔案：反锁塔门内停摆的挂钟与人间蒸发的三人",
+        "taboo": "无人孤礁四周北大西洋疯狗浪可高达三十余米，严禁非专业船只靠近悬崖旧登陆阶梯。",
+        "lat": 58.2881,
+        "lon": -7.5875,
+        "story": "矗立在苏格兰西北外海荒凉孤礁最高处的艾琳摩尔灯塔，在 1900 年 12 月 15 日夜里被过往轮船发现灯火离奇熄灭。当补给船“赫斯珀勒斯号”顶着风暴于 12 月 26 日艰难靠岸时，眼前的一幕令全船水手毛骨悚然：灯塔大门从内侧妥善关好，厨房桌碗洗净、壁炉灰冷、墙上挂钟停摆，三名经验极其丰富的资深守塔人（马歇尔、麦克阿瑟与杜卡特）竟从整座寸草难藏的小岛上彻底人间蒸发。\n\n更反常的是，按照铁律绝不允许三人同时离开塔楼的守则被打破，衣帽架上唯独留下一套黄色油布雨衣——意味着其中一人在寒冬十二月竟只穿毛衣冲进了大西洋狂涛；而在事发前数日的航海日志传闻与西侧海拔三十余米的悬崖铁栏现场，调查官发现了被巨力拧弯的铁轨与撕裂草皮，当时气象台却并未记录到足以越顶的飓风。\n\n百年来“百尺疯狗浪卷走说”“守塔人精神崩溃互噬说”与孤岛诅咒说众说纷纭，这桩悬案至今高居世界航海未解之谜榜首。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "北大西洋悬案"
+    },
+    {
+        "id": "wf-mx-chichen-itza-kukulkan",
+        "region_group": "world_folklore",
+        "beacon_kind": "ufo",
+        "country_flag": "🇲🇽",
+        "location": "墨西哥 · 尤卡坦奇琴伊察羽蛇神金字塔",
+        "era": "公元800—1200年玛雅托尔特克期",
+        "threat_tier": "天文声学神迹",
+        "rating": 5,
+        "title": "奇琴伊察库库尔坎金字塔：春分羽蛇光影与绿咬鹃鸟鸣声学密码",
+        "taboo": "现已全面禁止攀爬金字塔陡峭石阶；神圣献祭天坑（Cenote）深水暗流密布，严禁翻栏。",
+        "lat": 20.683,
+        "lon": -88.5686,
+        "story": "耸立在尤卡坦喀斯特丛林中央的库库尔坎（羽蛇神）阶梯金字塔，四面各有 91 级台阶加顶层神庙恰好等于太阳历 365 天。每年春分与秋分下午日落前，斜射阳光切过九层平台西北棱角，会在北侧巨蛇石雕护栏上精准投下七段起伏游动的等腰三角形光带，宛如一条三十余米长的光影巨蛇自天界蜿蜒游落大地。\n\n更令现代声学工程师震惊的是，站在金字塔正下方拍击双手，高耸的石灰岩阶梯阵列并不会返回普通啪啪声，而是通过精密台阶深度与倾角的声波衍射滤波，化作一声清越悠长、与玛雅圣鸟“凤尾绿咬鹃（Quetzal）”啼鸣声谱几乎完全重合的高频鸟鸣回音；而塔底激光雷达勘探更证实，金字塔正下方竟悬空坐落在一口天然地下水溶洞天坑之上。\n\n玛雅祭司如何将天体历法、声波傅里叶滤波与地下冥界水脉融铸进同一座石构建筑，至今令人叹为观止。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "天文声学神迹"
+    },
+    {
+        "id": "wf-ve-catatumbo-lightning",
+        "region_group": "world_folklore",
+        "beacon_kind": "fireball",
+        "country_flag": "🇻🇪",
+        "location": "委内瑞拉 · 马拉开波湖卡塔通博河口",
+        "era": "史前至今 · 年均百万次雷击",
+        "threat_tier": "永恒风暴圣殿",
+        "rating": 5,
+        "title": "卡塔通博永恒闪电湖：一年三百夜不熄的紫红无声天火",
+        "taboo": "夜间湖面雷暴电流密度冠绝地球，严禁无避雷装置的小艇在风暴核心区竖立金属桅杆夜航。",
+        "lat": 9.35,
+        "lon": -71.7167,
+        "story": "在委内瑞拉西北部卡塔通博河注入马拉开波湖的沼泽三角洲上空，每晚日落一小时后便会上演地球上最震撼的大气电学奇观：一年中多达 260 至 300 个夜晚，云层间每分钟迸发出数十道耀眼的紫红与电蓝色巨型闪电弧，单夜放电逾万次，在四百公里外的加勒比海航线上清晰可见却听不到雷声，数百年来被水手称为“马拉开波天然灯塔”。\n\n印第安巴里族神话视其为无数发光火灵与祖先灵魂在夜空聚会；1595 年英国私掠船长弗朗西斯·德雷克爵士企图借夜色奇袭马拉开波城时，正是漫天骤然亮如白昼的永恒闪电暴露了舰队轮廓，令守军成功击退突袭。更离奇的是，1906 年初这片千年不熄的闪电曾毫无征兆地彻底停歇了近三个月，随后伴随厄瓜多尔海底大地震又骤然复燃。\n\n大气物理学家指出安第斯三面环山地形锁住加勒比暖湿气流与沼泽甲烷电离共同促成了这座全球最大对流层臭氧工厂，但其精准如钟表的夜幕点火机制依然迷人。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "永恒风暴圣殿"
+    },
+    {
+        "id": "uap-shag-harbour-1967",
+        "region_group": "uap_declassified",
+        "beacon_kind": "ufo",
+        "country_flag": "🇨🇦",
+        "location": "加拿大 · 新斯科舍省沙格港海域",
+        "era": "1967年10月4日官方USO卷宗",
+        "threat_tier": "加拿大国防解密",
+        "rating": 5,
+        "title": "沙格港 USO 潜海事件：加拿大政府唯一正式定性UFO坠海与水下护航案",
+        "taboo": "实证解密档案：加拿大国家档案馆与皇家骑警（RCMP）保留原始警员目击与海军声呐记录。",
+        "lat": 43.4939,
+        "lon": -65.7069,
+        "story": "1967 年 10 月 4 日深夜 11 时 20 分，加拿大新斯科舍省南端沙格港包括三名皇家骑警（RCMP）警官、民航飞行员及数十名渔民在内，同时目击一排闪烁橙黄色序列灯光的 18 米长暗色飞行物以 45 度角呼啸坠入港湾海面。警官以为发生大型客机空难，立即征调渔船在几分钟内赶赴撞击点，却只见该发光体并未沉没，而是在水面漂浮滑行后潜入深海，留下一片厚达数英寸、散发刺鼻硫磺味的诡异亮黄色发光泡沫，而全北美空管与军方当夜竟无一架飞机失踪。\n\n更惊人的后续发生在加拿大海军潜水队与海底声呐网介入之后：美加联军设在谢尔本的绝密海底潜艇监听站（SOSUS）不仅追踪到该水下不明物体（USO）在海底向东北移动了四十公里，还探测到第二个不明水下目标赶来与之汇合悬停，仿佛进行水下救援维修，数日后两枚目标在美加军舰合围下一同高速驶入大西洋深处消失。\n\n加拿大国防部在官方档案中罕见地将此案正式归类为“UFO 事件”且至今未能给出常规航天器或潜艇解释。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "加拿大国防解密"
+    },
+    {
+        "id": "uap-jal-1628-alaska",
+        "region_group": "uap_declassified",
+        "beacon_kind": "ufo",
+        "country_flag": "🇺🇸",
+        "location": "美国 · 阿拉斯加费尔班克斯高空航路",
+        "era": "1986年11月17日 FAA雷达卷宗",
+        "threat_tier": "FAA官方雷达实录",
+        "rating": 5,
+        "title": "日航 JAL 1628 货机伴飞事件：阿拉斯加万米夜空的航母级巨型母舰雷达回波",
+        "taboo": "实证解密档案：美国联邦航空管理局（FAA）事故调查处处长约翰·卡拉汉公开保存全套雷达磁带与通话稿。",
+        "lat": 64.8378,
+        "lon": -147.7164,
+        "story": "1986 年 11 月 17 日傍晚，由资深前战斗机飞行员寺内谦寿机长执飞的日本航空 JAL 1628 波音 747 货机，满载红酒自巴黎经冰岛飞越阿拉斯加东北部一万米高空时，驾驶舱左前方骤然出现两艘喷射琥珀色与翠绿色矩形灯阵的方形飞行器，贴近机头至仅数百米距离，喷薄的光焰甚至令飞行员在漆黑驾驶舱内感受到明显热辐射，随后两器瞬间以违背气动惯性的直角跃迁分开。\n\n紧接着在费尔班克斯灯火映衬下，机组三人惊骇地看见左后方夜空中浮现出一艘体型堪比“两艘航空母舰大小”的核桃状巨型暗色母舰轮廓。安克雷奇空管中心与埃尔门多夫空军基地地面远程一次雷达不仅清晰捕获到了波音 747 身旁紧随达 32 分钟之久的巨大未知金属回波，机长为甩开目标执行 360 度大盘旋下降后，该巨型目标依然如影随形，直至另一架联航客机与美军战机奉命抵近确认前才瞬间消失。\n\n前 FAA 事故调查主管随后公开了长达数百页的原始雷达打印带与塔台录音，使其成为民航史上人证与军民双雷达铁证最完备的 UAP 遭遇案之一。",
+        "is_live": False,
+        "source": "Global Folklore Atlas",
+        "metric": "FAA官方雷达实录"
+    }
+]
+
+
+def _folklore_title_hash(title: str) -> str:
+    head = (title or "").split("：")[0].split(":")[0]
+    norm = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", head.lower())
+    if len(norm) < 4:
+        norm = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", (title or "").lower())
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:20]
+
+
+def _folklore_coord_hash(lat: Any, lon: Any) -> str:
+    try:
+        return hashlib.sha256(f"{round(float(lat), 2):.2f}:{round(float(lon), 2):.2f}".encode("utf-8")).hexdigest()[:20]
+    except (TypeError, ValueError):
+        return ""
+
+
+def expand_folklore_dossiers(
+    dossiers_path: Optional[Path] = None,
+    extra_candidates: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Incrementally expand mystery_atlas_dossiers.json deduplicated by ID, normalized title & lat/lon hash."""
+    target = dossiers_path or _data_file("mystery_atlas_dossiers.json")
+    if target.is_file():
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    else:
+        doc = {"schema": "mystery-atlas.v2", "counts": {}, "total_dossiers": 0, "ley_lines": [], "dossiers": []}
+    existing = list(doc.get("dossiers") or [])
+    seen_ids = {str(d.get("id") or "").strip() for d in existing if d.get("id")}
+    seen_titles = {_folklore_title_hash(str(d.get("title") or "")) for d in existing if d.get("title")}
+    seen_coords = {_folklore_coord_hash(d.get("lat"), d.get("lon")) for d in existing}
+    seen_coords.discard("")
+
+    candidates: List[Dict[str, Any]] = list(_FOLKLORE_EXPANSION_DOSSIERS)
+    if extra_candidates:
+        candidates.extend(extra_candidates)
+    pack_dirs = [
+        Path.home() / ".config" / "fleetops" / "folklore_packs",
+        DATA_DIR / "folklore_packs",
+    ]
+    for pdir in pack_dirs:
+        if pdir.is_dir():
+            for fp in sorted(pdir.glob("*.json")):
+                try:
+                    pdoc = json.loads(fp.read_text(encoding="utf-8"))
+                    items = pdoc.get("dossiers") if isinstance(pdoc, dict) else pdoc
+                    if isinstance(items, list):
+                        candidates.extend([x for x in items if isinstance(x, dict)])
+                except (OSError, ValueError):
+                    continue
+
+    added_ids: List[str] = []
+    skipped_dups = 0
+    for cand in candidates:
+        cid = str(cand.get("id") or "").strip()
+        ctitle = str(cand.get("title") or "").strip()
+        if not cid or not ctitle or cand.get("lat") is None or cand.get("lon") is None:
+            continue
+        t_hash = _folklore_title_hash(ctitle)
+        c_hash = _folklore_coord_hash(cand.get("lat"), cand.get("lon"))
+        if cid in seen_ids or t_hash in seen_titles or (c_hash and c_hash in seen_coords):
+            skipped_dups += 1
+            continue
+        entry = dict(cand)
+        entry["is_live"] = False
+        existing.append(entry)
+        seen_ids.add(cid)
+        seen_titles.add(t_hash)
+        if c_hash:
+            seen_coords.add(c_hash)
+        added_ids.append(cid)
+
+    counts = {"southeast_asia": 0, "japan_korea": 0, "world_folklore": 0, "uap_declassified": 0}
+    for d in existing:
+        rg = str(d.get("region_group") or "")
+        if rg in counts:
+            counts[rg] += 1
+    doc["counts"] = counts
+    doc["total_dossiers"] = len(existing)
+    doc["dossiers"] = existing
+    if added_ids or not target.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, target)
+    _DOSSIER_CACHE["path"] = ""
+    _DOSSIER_CACHE["doc"] = None
+    return {
+        "ok": True,
+        "path": str(target),
+        "added_count": len(added_ids),
+        "added_ids": added_ids,
+        "skipped_duplicates": skipped_dups,
+        "total_dossiers": len(existing),
+        "counts": counts,
+    }
 
 _STRICT_CURATED_EVENT_VIDEOS: List[Tuple[str, Tuple[int, int], set, Tuple[str, ...], str]] = [
     (
@@ -1594,7 +2526,7 @@ def _is_disallowed_ip(ip_str: str) -> bool:
         or addr.is_reserved
         or addr.is_multicast
         or addr.is_unspecified
-        or (addr in ipaddress.ip_network("100.64.0.0/10"))
+        or (addr.version == 4 and addr.packed[0] == 100 and (addr.packed[1] & 0xC0) == 64)
     )
 
 
@@ -1728,7 +2660,11 @@ def _transcode_to_mp4(src_path_or_url: str, out_mp4: Path, duration_sec: int = 1
     if not ffmpeg:
         return False
     proxy_url = detect_local_proxy()
-    env = dict(os.environ)
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+        "HOME": str(Path.home()),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+    }
     if src_path_or_url.startswith("https://") and proxy_url:
         env["http_proxy"] = proxy_url
         env["https_proxy"] = proxy_url
@@ -1760,7 +2696,14 @@ def _transcode_to_mp4(src_path_or_url: str, out_mp4: Path, duration_sec: int = 1
                 cmd.append("-an")
             cmd.extend(["-movflags", "+faststart", str(tmp_out)])
             try:
-                res = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45)
+                res = subprocess.run(
+                    cmd,
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    timeout=45,
+                )
                 if res.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 10_000:
                     os.chmod(tmp_out, 0o600)
                     os.replace(tmp_out, out_mp4)
@@ -2165,8 +3108,10 @@ def _history_cache_path(month: int, day: int) -> Path:
 def collect_history_today(month: int, day: int) -> Dict[str, Any]:
     mm = max(1, min(12, int(month)))
     dd = max(1, min(31, int(day)))
-    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    now_year = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).year
+    now_utc = _now_utc()
+    now_cn = now_utc.astimezone(CST_TZ)
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_year = now_cn.year
 
     hist_cities = load_history_cities()
     geo = load_geography_base()
@@ -2440,14 +3385,20 @@ def collect_history_today(month: int, day: int) -> Dict[str, Any]:
             cached["stale"] = True
             return cached
 
+    key = f"{mm:02d}-{dd:02d}"
     payload: Dict[str, Any] = {
         "ok": True,
         "stale": not has_live,
-        "collector_mode": "local-autonomous",
+        "collector_mode": _collector_mode_label(),
         "month": mm,
         "day": dd,
+        "month_day": key,
+        "today_month_day": now_cn.strftime("%m-%d"),
+        "collected_on_cst": now_cn.strftime("%Y-%m-%d"),
         "date_label": f"{mm}月{dd}日",
         "updated_at": now_iso,
+        "updated_at_cst": now_cn.strftime("%Y-%m-%d %H:%M:%S CST"),
+        "live_timestamp_label": format_cst_live_label(now_cn),
         "counts": counts,
         "geo_policy": "title-first-v1",
         "chrono_arcs": chrono_arcs,
@@ -2456,39 +3407,85 @@ def collect_history_today(month: int, day: int) -> Dict[str, Any]:
     if has_live:
         _write_cache_atomic(cache_path, payload)
     with _HISTORY_LOCK:
-        _HISTORY_MEM[f"{mm:02d}-{dd:02d}"] = (time.monotonic(), payload)
+        _HISTORY_MEM[key] = (time.monotonic(), _file_mtime(cache_path), payload["collected_on_cst"], payload)
     return payload
+
+
+def _unpack_history_hit(hit: Any) -> Tuple[float, float, str, Optional[Dict[str, Any]]]:
+    if isinstance(hit, tuple):
+        if len(hit) == 4 and isinstance(hit[3], dict):
+            return float(hit[0]), float(hit[1]), str(hit[2]), hit[3]
+        if len(hit) == 2 and isinstance(hit[1], dict):
+            doc = hit[1]
+            return float(hit[0]), 0.0, str(doc.get("collected_on_cst") or ""), doc
+    return 0.0, 0.0, "", None
 
 
 def get_history_today(month: Optional[int] = None, day: Optional[int] = None, force: bool = False) -> Dict[str, Any]:
     ensure_background_daemon()
-    now_cn = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    now_cn = _now_cst()
     mm = max(1, min(12, int(month if month is not None else now_cn.month)))
     dd = max(1, min(31, int(day if day is not None else now_cn.day)))
     key = f"{mm:02d}-{dd:02d}"
+    today_ymd = now_cn.strftime("%Y-%m-%d")
+    is_today_target = (mm == now_cn.month and dd == now_cn.day)
+    cpath = _history_cache_path(mm, dd)
+    disk_mtime = _file_mtime(cpath)
+
     if not force:
         with _HISTORY_LOCK:
-            hit = _HISTORY_MEM.get(key)
-            if hit is not None and (time.monotonic() - hit[0]) < 43200.0:
-                return hit[1]
-        cached = _read_cache(_history_cache_path(mm, dd))
-        if cached is not None and cached.get("geo_policy") == "title-first-v1":
-            with _HISTORY_LOCK:
-                _HISTORY_MEM[key] = (time.monotonic(), cached)
-            return cached
+            hit_ts, hit_mtime, hit_ymd, hit_doc = _unpack_history_hit(_HISTORY_MEM.get(key))
+            if (
+                hit_doc is not None
+                and (disk_mtime <= hit_mtime or hit_mtime == 0.0)
+                and (time.monotonic() - hit_ts) < 43200.0
+                and hit_doc.get("month_day", key) == key
+                and (not is_today_target or not hit_ymd or hit_ymd == today_ymd)
+            ):
+                return hit_doc
+        cached = _read_cache(cpath)
+        if (
+            cached is not None
+            and cached.get("geo_policy") == "title-first-v1"
+            and cached.get("month_day", key) == key
+        ):
+            cached_ymd = str(cached.get("collected_on_cst") or "")
+            if not is_today_target or not cached_ymd or cached_ymd == today_ymd:
+                with _HISTORY_LOCK:
+                    _HISTORY_MEM[key] = (time.monotonic(), disk_mtime, cached_ymd or today_ymd, cached)
+                return cached
     return collect_history_today(mm, dd)
 
 
 def get_world_pulse(force: bool = False) -> Dict[str, Any]:
     ensure_background_daemon()
+    now_cn = _now_cst()
+    today_md = now_cn.strftime("%m-%d")
+    cpath = _wp_cache_path()
+    disk_mtime = _file_mtime(cpath)
+    max_age = max(600.0, float(REFRESH_INTERVAL_SEC) + 600.0)
     if not force:
         with _WP_LOCK:
-            if _WP_MEM["payload"] is not None:
-                return _WP_MEM["payload"]
-        cached = _read_cache(_wp_cache_path())
-        if cached is not None:
+            mem_doc = _WP_MEM.get("payload")
+            mem_mtime = float(_WP_MEM.get("mtime") or 0.0)
+            mem_ts = float(_WP_MEM.get("ts") or 0.0)
+            if (
+                isinstance(mem_doc, dict)
+                and (disk_mtime <= mem_mtime or disk_mtime == 0.0)
+                and (time.monotonic() - mem_ts) < max_age
+                and mem_doc.get("month_day", today_md) == today_md
+            ):
+                return mem_doc
+        cached = _read_cache(cpath)
+        if (
+            cached is not None
+            and cached.get("month_day", today_md) == today_md
+            and (disk_mtime == 0.0 or (time.time() - disk_mtime) < max_age)
+        ):
             with _WP_LOCK:
                 _WP_MEM["ts"] = time.monotonic()
+                _WP_MEM["mtime"] = disk_mtime
+                _WP_MEM["month_day"] = str(cached.get("month_day") or today_md)
                 _WP_MEM["payload"] = cached
             return cached
     return collect_world_pulse()
@@ -2496,17 +3493,36 @@ def get_world_pulse(force: bool = False) -> Dict[str, Any]:
 
 def get_mystery_atlas(force: bool = False) -> Dict[str, Any]:
     ensure_background_daemon()
+    now_cn = _now_cst()
+    today_ymd = now_cn.strftime("%Y-%m-%d")
+    cpath = _ma_cache_path()
+    disk_mtime = _file_mtime(cpath)
+    max_age = max(600.0, float(REFRESH_INTERVAL_SEC) + 600.0)
     if not force:
         with _MA_LOCK:
-            if _MA_MEM["payload"] is not None:
-                return _MA_MEM["payload"]
-        cached = _read_cache(_ma_cache_path())
-        if cached is not None:
+            mem_doc = _MA_MEM.get("payload")
+            mem_mtime = float(_MA_MEM.get("mtime") or 0.0)
+            mem_ts = float(_MA_MEM.get("ts") or 0.0)
+            if (
+                isinstance(mem_doc, dict)
+                and (disk_mtime <= mem_mtime or disk_mtime == 0.0)
+                and (time.monotonic() - mem_ts) < max_age
+                and mem_doc.get("rotation_date", today_ymd) == today_ymd
+            ):
+                return mem_doc
+        cached = _read_cache(cpath)
+        if (
+            cached is not None
+            and cached.get("rotation_date", today_ymd) == today_ymd
+            and (disk_mtime == 0.0 or (time.time() - disk_mtime) < max_age)
+        ):
             with _MA_LOCK:
                 _MA_MEM["ts"] = time.monotonic()
+                _MA_MEM["mtime"] = disk_mtime
+                _MA_MEM["rotation_date"] = str(cached.get("rotation_date") or today_ymd)
                 _MA_MEM["payload"] = cached
             return cached
-    return collect_mystery_atlas()
+    return collect_mystery_atlas(rotation_date=today_ymd)
 
 
 def _daemon_loop() -> None:
@@ -2539,19 +3555,98 @@ def ensure_background_daemon() -> None:
         t.start()
 
 
-if __name__ == "__main__":
-    wp = collect_world_pulse()
-    ma = collect_mystery_atlas()
-    print(json.dumps({
+def run_cli(argv: Optional[List[str]] = None) -> Dict[str, Any]:
+    ap = argparse.ArgumentParser(description="Autonomous edge live collector for World Pulse, Mystery Atlas & History-Today")
+    ap.add_argument(
+        "--mode",
+        choices=("all", "dynamic", "history", "expand-folklore"),
+        default="all",
+        help="Collection mode: all (default), dynamic (2h war-room + mystery), history (00:05 CST history-today), expand-folklore",
+    )
+    ap.add_argument("--scheduled", action="store_true", help="Smart LaunchAgent tick: always refresh dynamic layers; force history-today at 00:xx CST or on cross-day wake; weekly expand-folklore on Mondays")
+    ap.add_argument("--expand-folklore", action="store_true", help="Run deduplicated folklore archive expansion before collection")
+    ap.add_argument("--month", type=int, default=None, help="Explicit month for history-today")
+    ap.add_argument("--day", type=int, default=None, help="Explicit day for history-today")
+    ap.add_argument("--force", action="store_true", help="Force full live re-collection bypassing disk cache")
+    ap.add_argument("--json", action="store_true", help="Print JSON execution summary")
+    args = ap.parse_args(argv)
+
+    os.environ["CINEMA_DISABLE_BG_COLLECTOR"] = "1"
+    now_cn = _now_cst()
+    today_ymd = now_cn.strftime("%Y-%m-%d")
+    mm = args.month if args.month is not None else now_cn.month
+    dd = args.day if args.day is not None else now_cn.day
+
+    summary: Dict[str, Any] = {
+        "ok": True,
+        "timestamp_cst": now_cn.strftime("%Y-%m-%d %H:%M:%S CST"),
+        "live_timestamp_label": format_cst_live_label(now_cn),
         "proxy": detect_local_proxy() or "direct",
-        "world_pulse": {
-            "ok": wp["ok"], "stale": wp["stale"], "total_points": wp["total_points"],
-            "live_news": len(wp["live_news"]), "markets": len(wp["markets"]),
-            "chokepoints": len(wp["chokepoints"]), "recent_quakes": len(wp["recent_quakes"]),
+    }
+
+    do_expand = args.expand_folklore or args.mode == "expand-folklore" or (args.scheduled and now_cn.weekday() == 0 and now_cn.hour == 0)
+    if do_expand:
+        summary["folklore_expansion"] = expand_folklore_dossiers()
+        if args.mode == "expand-folklore":
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return summary
+
+    do_dynamic = args.scheduled or args.mode in ("all", "dynamic")
+    if do_dynamic:
+        wp = collect_world_pulse()
+        ma = collect_mystery_atlas(rotation_date=today_ymd)
+        summary["world_pulse"] = {
+            "ok": wp["ok"],
+            "stale": wp["stale"],
+            "month_day": wp.get("month_day"),
+            "live_timestamp_label": wp.get("live_timestamp_label"),
+            "total_points": wp["total_points"],
+            "live_news": len(wp["live_news"]),
+            "markets": len(wp["markets"]),
+            "chokepoints": len(wp["chokepoints"]),
+            "recent_quakes": len(wp["recent_quakes"]),
             "macro_verdict": wp["macro_verdict"],
-        },
-        "mystery_atlas": {
-            "ok": ma["ok"], "stale": ma["stale"], "total_dossiers": ma["total_dossiers"],
-            "counts": ma["counts"], "live_counts": ma["live_counts"], "space_weather": ma["space_weather"],
-        },
-    }, ensure_ascii=False, indent=2))
+        }
+        summary["mystery_atlas"] = {
+            "ok": ma["ok"],
+            "stale": ma["stale"],
+            "rotation_date": ma.get("rotation_date"),
+            "live_timestamp_label": ma.get("live_timestamp_label"),
+            "total_dossiers": ma["total_dossiers"],
+            "counts": ma["counts"],
+            "live_counts": ma["live_counts"],
+            "space_weather": ma["space_weather"],
+            "first_screen_top3": [x.get("title") for x in (ma.get("featured_first_screen") or [])[:3]],
+        }
+
+    do_history = args.mode in ("all", "history")
+    if args.scheduled and not do_history:
+        cpath = _history_cache_path(mm, dd)
+        cached_ht = _read_cache(cpath)
+        need_ht = (
+            now_cn.hour == 0
+            or cached_ht is None
+            or cached_ht.get("month_day") != f"{mm:02d}-{dd:02d}"
+            or cached_ht.get("collected_on_cst") != today_ymd
+            or len(cached_ht.get("events") or []) < 15
+        )
+        do_history = need_ht
+
+    if do_history:
+        ht = collect_history_today(mm, dd) if (args.force or args.scheduled or args.mode in ("all", "history")) else get_history_today(mm, dd, force=False)
+        summary["history_today"] = {
+            "ok": ht["ok"],
+            "stale": ht["stale"],
+            "month_day": ht.get("month_day"),
+            "date_label": ht.get("date_label"),
+            "collected_on_cst": ht.get("collected_on_cst"),
+            "counts": ht.get("counts"),
+            "top3": [f"{e.get('year_label')} · {e.get('title')}" for e in (ht.get("events") or [])[:3]],
+        }
+
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return summary
+
+
+if __name__ == "__main__":
+    run_cli()

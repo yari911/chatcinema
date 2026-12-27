@@ -382,13 +382,13 @@ struct BuiltinPlaybackRequest: Identifiable {
         return "tg-\(safeChat)-\(item.messageID)-\(item.fileID)"
     }
 
-    // Play a single Telegram item via edge-server:18880 + Infuse x-callback-url
+    // Play a single Telegram item via cinema-edge.local:18880 + Infuse x-callback-url
     func open(_ item: NativeVideoItem, subtitle: NativeVideoItem? = nil, position: Int? = nil) async {
         let pos = position ?? playbackHistory.resumeSeconds(for: item.id)
         await openPlaylist([item], subtitle: subtitle, startPosition: pos)
     }
 
-    // Play one or more Telegram segments seamlessly through edge-server:18880 with Infuse multi-url playlist
+    // Play one or more Telegram segments seamlessly through cinema-edge.local:18880 with Infuse multi-url playlist
     func openPlaylist(_ items: [NativeVideoItem], subtitle: NativeVideoItem? = nil, startPosition: Int = 0) async {
         guard !busy, !maintenanceActive, session?.state == .ready, !items.isEmpty,
               items.allSatisfy({ $0.chatID == chatID && videos.contains($0) }),
@@ -396,7 +396,7 @@ struct BuiltinPlaybackRequest: Identifiable {
         busy = true; defer { busy = false; scheduleRefresh() }
         await stopMedia()
         thumbnailLoader?.suspend()
-        status = "正在预热 edge-server:18880 边缘缓存…"
+        status = "正在预热 cinema-edge.local:18880 边缘缓存…"
 
         var sessionEntries: [[String: Any]] = []
         var readersByID: [String: NativeRangeReader] = [:]
@@ -504,10 +504,10 @@ struct BuiltinPlaybackRequest: Identifiable {
                     }
                 }
             }
-            status = "已交给 Infuse（经 edge-server:18880 二层供流）；播完自动返回。"
+            status = "已交给 Infuse（经 cinema-edge.local:18880 二层供流）；播完自动返回。"
         } catch {
             await stopMedia()
-            let errText = "edge-server:18880 供流未就绪：\(error.localizedDescription)"
+            let errText = "cinema-edge.local:18880 供流未就绪：\(error.localizedDescription)"
             status = errText
             infuseErrorPrompt = InfuseFailurePrompt(
                 title: "供流启动失败",

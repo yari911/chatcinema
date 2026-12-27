@@ -333,7 +333,7 @@ private struct NativeHomeView: View {
                 HStack(spacing: 12) {
                     Text("\(filteredEntries.count) 项")
                     Text("·")
-                    Text("Infuse 默认（edge-server:18880 秒开 · 播完自动回跳）")
+                    Text("Infuse 默认（cinema-edge.local:18880 秒开 · 播完自动回跳）")
                 }.font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -428,7 +428,7 @@ private struct NativeHomeView: View {
         HStack(alignment: .center, spacing: 80) {
             VStack(alignment: .leading, spacing: 26) {
                 Text("你的影片，\n在大屏继续。").font(.system(size: 54, weight: .bold))
-                Text("连接 Telegram，经 edge-server:18880 秒开直供 Infuse，播完自动回跳。")
+                Text("连接 Telegram，经 cinema-edge.local:18880 秒开直供 Infuse，播完自动回跳。")
                     .font(.title3).foregroundStyle(.secondary)
                 if let session = controller.session {
                     NativeAuthorizationView(controller: controller, session: session)
@@ -693,7 +693,7 @@ private struct NativeSettingsView: View {
                 Label("默认播放器 · Infuse（x-callback-url 自动回跳）", systemImage: "play.rectangle")
                 Text(controller.status).font(.callout).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("edge-server 边缘流网关（禁止 127.0.0.1 回环）").font(.headline)
+                    Text("cinema-edge 边缘流网关（禁止 127.0.0.1 回环）").font(.headline)
                     HStack(spacing: 16) {
                         TextField(NativeAppConfig.defaultEdgeBaseURL, text: $edgeInput)
                         Button("保存地址") { _ = controller.updateEdgeBaseURL(edgeInput) }
@@ -820,7 +820,7 @@ private struct NativeQRView: View {
     }
 }
 
-// MARK: - Fullscreen Living Room Review Workbench (bridged to 34 & 49 real outputs via edge-server:18880)
+// MARK: - Fullscreen Living Room Review Workbench (bridged to local edge outputs via cinema-edge.local:18880)
 private struct CinemaWorkbenchView: View {
     struct TVMark: Decodable { let mark: String; let note: String?; let updated_at: String? }
     struct MediaEntry: Decodable, Identifiable {

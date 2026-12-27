@@ -319,4 +319,56 @@ final class WorldPulseTests: XCTestCase {
         )
         XCTAssertFalse(HistoryTodayParser.decode(data: Data("bad".utf8)).ok)
     }
+
+    func testB23LiveTimestampCSTNew48hInterleavingAndDateRollover() {
+        XCTAssertEqual(
+            WorldPulseLiveTime.formatCSTLabel(isoUTC: "2026-12-25T07:45:00Z"),
+            "今日 12月25日 · 更新于 15:45"
+        )
+        XCTAssertEqual(
+            WorldPulseLiveTime.formatCSTLabel(isoUTC: "2026-12-25T07:45:00Z", explicitLabel: "今日 12月25日 · 更新于 16:05"),
+            "今日 12月25日 · 更新于 16:05"
+        )
+
+        // 2026-12-24 16:05 UTC == 2026-12-25 00:05 CST (midnight rollover in UTC+8)
+        let iso = ISO8601DateFormatter()
+        let postMidnightCST = iso.date(from: "2026-12-24T16:05:00Z")!
+        let cursor = HistoryDateCursor.today(referenceDate: postMidnightCST)
+        XCTAssertEqual(cursor, HistoryDateCursor(month: 12, day: 25))
+        XCTAssertEqual(cursor.monthDayKey, "12-25")
+        XCTAssertEqual(HistoryDateCursor.todayYMD(referenceDate: postMidnightCST), "2026-12-25")
+
+        let rawB23Atlas = """
+        {
+          "ok": true,
+          "stale": false,
+          "month_day": "12-25",
+          "rotation_date": "2026-12-25",
+          "updated_at": "2026-12-25T07:50:00Z",
+          "live_timestamp_label": "今日 12月25日 · 更新于 15:50",
+          "counts": {"southeast_asia": 1, "japan_korea": 1, "world_folklore": 1, "uap_declassified": 0, "live_items": 2, "ley_lines": 0},
+          "space_weather": {"kp": 2.33, "scale": "地磁平稳", "alert_summary": "地球磁层当前地磁平稳（实测 Kp 2.33）· 近 24 小时无活跃磁暴警报", "updated_at": "2026-12-25T07:45:00Z"},
+          "total_dossiers": 3,
+          "ley_lines": [],
+          "dossiers": [
+            {"id": "rot-1", "region_group": "world_folklore", "beacon_kind": "ghost", "is_live": false, "source": "Atlas", "country_flag": "🇨🇳", "location": "四川·广汉", "era": "前1200年", "threat_tier": "上古谜团", "rating": 5, "title": "三星堆青铜神树", "taboo": "禁闪光", "lat": 30.99, "lon": 104.20, "story": "首段。", "metric": "上古谜团"},
+            {"id": "rot-2", "region_group": "japan_korea", "beacon_kind": "ghost", "is_live": false, "source": "Atlas", "country_flag": "🇯🇵", "location": "京都·贵船", "era": "平安时代", "threat_tier": "古典咒传", "rating": 5, "title": "贵船神社丑时参拜", "taboo": "禁毁古杉", "lat": 35.13, "lon": 135.76, "story": "次段。", "metric": "古典咒传"},
+            {"id": "rot-3", "region_group": "southeast_asia", "beacon_kind": "ghost", "is_live": false, "source": "Atlas", "country_flag": "🇲🇾", "location": "霹雳州", "era": "1915", "threat_tier": "南洋古堡", "rating": 4, "title": "凯利古堡", "taboo": "禁夜闯", "lat": 4.47, "lon": 101.09, "story": "末段。", "metric": "南洋古堡"}
+          ],
+          "live_items": [
+            {"id": "new-ufo-1", "region_group": "uap_declassified", "beacon_kind": "ufo", "is_live": true, "is_new": true, "badge_label": "NEW · 今日新采", "source": "全球48h异象速报", "country_flag": "🇺🇸", "location": "阿拉斯加", "era": "今日新采 · 12-25 14:20", "threat_tier": "NEW · 今日新采", "rating": 4, "title": "费尔班克斯夜空三角形光阵目击", "taboo": "", "lat": 64.84, "lon": -147.72, "story": "48h新采。", "metric": "NEW"},
+            {"id": "old-fb-2", "region_group": "uap_declassified", "beacon_kind": "fireball", "is_live": true, "is_new": false, "badge_label": "LIVE · NASA", "source": "NASA", "country_flag": "☄️", "location": "南太平洋", "era": "2026-12-18Z", "threat_tier": "NASA", "rating": 3, "title": "七日前火球记录", "taboo": "", "lat": -20.0, "lon": -130.0, "story": "旧火球。", "metric": "0.2kt"}
+          ]
+        }
+        """.data(using: .utf8)!
+        let atlas = MysteryAtlasParser.decode(data: rawB23Atlas)
+        XCTAssertTrue(atlas.ok)
+        XCTAssertEqual(atlas.rotation_date, "2026-12-25")
+        XCTAssertEqual(atlas.displayLiveTimestamp, "今日 12月25日 · 更新于 15:50")
+        // Fresh <=48h item ("new-ufo-1") is interleaved right at index 1 (#2 on opening screen), while older live item stays at the tail
+        XCTAssertEqual(atlas.filteredItems(for: .all).map(\.id), ["rot-1", "new-ufo-1", "rot-2", "rot-3", "old-fb-2"])
+        XCTAssertTrue(atlas.filteredItems(for: .all)[1].isNew48h)
+        XCTAssertEqual(atlas.filteredItems(for: .all)[1].displayLiveBadge, "NEW · 今日新采")
+        XCTAssertFalse(atlas.space_weather.alert_summary.contains("ALERT:"))
+    }
 }

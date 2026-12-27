@@ -1,0 +1,27 @@
+# Fleet canonical line-ending & binary asset contract (LF locked at source)
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF for cmd.exe label/line parser safety
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Common binary assets (prevent text diff/EOL mangling)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+*.zst binary
+*.tar binary
+*.age binary
+*.bundle binary
+*.sqlite binary
+*.db binary

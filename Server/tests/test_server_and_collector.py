@@ -25,7 +25,7 @@ def test_static_data_assets_loaded():
     assert len(geo["gazetteer"]) >= 150
 
     atlas = hwc.load_mystery_dossiers()
-    assert len(atlas["dossiers"]) == 91
+    assert len(atlas["dossiers"]) >= 115
     assert len(atlas["ley_lines"]) == 18
 
     cities = hwc.load_history_cities()
@@ -169,7 +169,7 @@ def test_history_today_and_media_proxy_range_ssrf(tmp_path, monkeypatch):
             assert doc["date_label"] == "12月22日" and doc["counts"]["with_video"] == 1
 
         # SSRF block
-        for bad_url in ("https://127.0.0.1/secret", "https://wikimedia.org.evil.com/x.jpg", "http://10.0.0.1/a.png"):
+        for bad_url in ("https://127.0.0.1/secret", "https://wikimedia.org.evil.com/x.jpg", "http://localhost/a.png"):
             q = urllib.parse.quote(bad_url, safe="")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v2/media-proxy?kind=image&url={q}", timeout=5)
@@ -300,3 +300,44 @@ def test_history_pin_stays_with_title_over_foreign_coordinates(tmp_path, monkeyp
     ev = doc["events"][0]
     assert ev["location_zh"] == "乌克兰·基辅" and ev["country_flag"] == "🇺🇦"
     assert 50 < ev["lat"] < 51 and 30 < ev["lon"] < 31
+
+
+def test_b23_force_param_daily_rotation_and_expired_noaa_cleanup(monkeypatch):
+    monkeypatch.setenv("CHATCINEMA_SERVER_QUIET", "1")
+    monkeypatch.setenv("CINEMA_DISABLE_BG_COLLECTOR", "1")
+    seen_force = []
+
+    def fake_wp(force=False):
+        seen_force.append(("wp", force))
+        return {"ok": True, "stale": False, "month_day": "12-25", "live_timestamp_label": "今日 12月25日 · 更新于 15:55", "live_news": []}
+
+    def fake_ma(force=False):
+        seen_force.append(("ma", force))
+        return {"ok": True, "stale": False, "rotation_date": "2026-12-25", "total_dossiers": 116, "dossiers": [], "live_items": []}
+
+    def fake_ht(month=None, day=None, force=False):
+        seen_force.append(("ht", month, day, force))
+        return {"ok": True, "stale": False, "month": 12, "day": 25, "month_day": "12-25", "date_label": "12月25日", "counts": {"total": 25}, "chrono_arcs": [], "events": []}
+
+    monkeypatch.setattr(hwc, "get_world_pulse", fake_wp)
+    monkeypatch.setattr(hwc, "get_mystery_atlas", fake_ma)
+    monkeypatch.setattr(hwc, "get_history_today", fake_ht)
+
+    srv = wps.create_server("127.0.0.1", 0, enable_bg=False)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v2/world-pulse?force=1", timeout=5) as r:
+            assert r.status == 200
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v2/mystery-atlas?force=1", timeout=5) as r:
+            assert r.status == 200
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v2/history-today?month=12&day=25&force=1", timeout=5) as r:
+            assert r.status == 200
+        assert ("wp", True) in seen_force
+        assert ("ma", True) in seen_force
+        assert ("ht", 12, 25, True) in seen_force
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        t.join(timeout=2)

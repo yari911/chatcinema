@@ -143,6 +143,17 @@ struct HistoryDateCursor: Equatable, Sendable {
         "\(month)月\(day)日"
     }
 
+    var monthDayKey: String {
+        String(format: "%02d-%02d", month, day)
+    }
+
+    static func todayYMD(referenceDate: Date = Date()) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600) ?? .current
+        let c = cal.dateComponents([.year, .month, .day], from: referenceDate)
+        return String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 12, c.day ?? 25)
+    }
+
     static func today(referenceDate: Date = Date()) -> HistoryDateCursor {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600) ?? .current
@@ -267,16 +278,81 @@ struct HistoryChronoArc: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+enum WorldPulseLiveTime {
+    static func formatCSTLabel(isoUTC: String, explicitLabel: String? = nil) -> String {
+        if let explicit = explicitLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
+            return explicit
+        }
+        let trimmed = isoUTC.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "离线" {
+            return "离线快照"
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let parsedDate: Date? = iso.date(from: trimmed) ?? {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(secondsFromGMT: 0)
+            f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            return f.date(from: String(trimmed.prefix(19)))
+        }()
+        guard let date = parsedDate else {
+            return trimmed
+        }
+        var cal = Calendar(identifier: .gregorian)
+        let cst = TimeZone(secondsFromGMT: 8 * 3600) ?? .current
+        cal.timeZone = cst
+        let comps = cal.dateComponents([.month, .day, .hour, .minute], from: date)
+        let mm = comps.month ?? 1
+        let dd = comps.day ?? 1
+        let hh = comps.hour ?? 0
+        let mi = comps.minute ?? 0
+        return String(format: "今日 %d月%d日 · 更新于 %02d:%02d", mm, dd, hh, mi)
+    }
+}
+
 struct HistoryTodaySnapshot: Codable, Equatable, Sendable {
     let ok: Bool
     let stale: Bool
     let month: Int
     let day: Int
+    let month_day: String?
     let date_label: String
     let updated_at: String
+    let live_timestamp_label: String?
     let counts: HistoryCounts
     let chrono_arcs: [HistoryChronoArc]
     let events: [HistoryEventItem]
+
+    init(
+        ok: Bool,
+        stale: Bool,
+        month: Int,
+        day: Int,
+        date_label: String,
+        updated_at: String,
+        counts: HistoryCounts,
+        chrono_arcs: [HistoryChronoArc],
+        events: [HistoryEventItem],
+        month_day: String? = nil,
+        live_timestamp_label: String? = nil
+    ) {
+        self.ok = ok
+        self.stale = stale
+        self.month = month
+        self.day = day
+        self.month_day = month_day
+        self.date_label = date_label
+        self.updated_at = updated_at
+        self.live_timestamp_label = live_timestamp_label
+        self.counts = counts
+        self.chrono_arcs = chrono_arcs
+        self.events = events
+    }
+
+    var displayLiveTimestamp: String {
+        WorldPulseLiveTime.formatCSTLabel(isoUTC: updated_at, explicitLabel: live_timestamp_label)
+    }
 
     func filteredEvents(for filter: HistoryFilter) -> [HistoryEventItem] {
         switch filter {
@@ -433,6 +509,8 @@ struct MysteryDossierItem: Codable, Equatable, Identifiable, Sendable {
     let story: String
     let metric: String
     let image_url: String?
+    let is_new: Bool?
+    let badge_label: String?
 
     init(
         id: String,
@@ -451,7 +529,9 @@ struct MysteryDossierItem: Codable, Equatable, Identifiable, Sendable {
         lon: Double,
         story: String,
         metric: String,
-        image_url: String? = nil
+        image_url: String? = nil,
+        is_new: Bool? = nil,
+        badge_label: String? = nil
     ) {
         self.id = id
         self.region_group = region_group
@@ -470,6 +550,19 @@ struct MysteryDossierItem: Codable, Equatable, Identifiable, Sendable {
         self.story = story
         self.metric = metric
         self.image_url = image_url
+        self.is_new = is_new
+        self.badge_label = badge_label
+    }
+
+    var isNew48h: Bool {
+        is_new == true
+    }
+
+    var displayLiveBadge: String {
+        if let lbl = badge_label?.trimmingCharacters(in: .whitespacesAndNewlines), !lbl.isEmpty {
+            return lbl
+        }
+        return isNew48h ? "NEW · 今日新采" : "LIVE"
     }
 
     func resolvedImageURL(edgeBaseURL: URL) -> URL? {
@@ -512,7 +605,10 @@ struct MysteryDossierItem: Codable, Equatable, Identifiable, Sendable {
 struct MysteryAtlasSnapshot: Codable, Equatable, Sendable {
     let ok: Bool
     let stale: Bool
+    let month_day: String?
+    let rotation_date: String?
     let updated_at: String
+    let live_timestamp_label: String?
     let counts: MysteryCounts
     let space_weather: MysterySpaceWeather
     let total_dossiers: Int
@@ -520,23 +616,77 @@ struct MysteryAtlasSnapshot: Codable, Equatable, Sendable {
     let dossiers: [MysteryDossierItem]
     let live_items: [MysteryDossierItem]
 
+    init(
+        ok: Bool,
+        stale: Bool,
+        updated_at: String,
+        counts: MysteryCounts,
+        space_weather: MysterySpaceWeather,
+        total_dossiers: Int,
+        ley_lines: [MysteryLeyLine],
+        dossiers: [MysteryDossierItem],
+        live_items: [MysteryDossierItem],
+        month_day: String? = nil,
+        rotation_date: String? = nil,
+        live_timestamp_label: String? = nil
+    ) {
+        self.ok = ok
+        self.stale = stale
+        self.month_day = month_day
+        self.rotation_date = rotation_date
+        self.updated_at = updated_at
+        self.live_timestamp_label = live_timestamp_label
+        self.counts = counts
+        self.space_weather = space_weather
+        self.total_dossiers = total_dossiers
+        self.ley_lines = ley_lines
+        self.dossiers = dossiers
+        self.live_items = live_items
+    }
+
+    var displayLiveTimestamp: String {
+        WorldPulseLiveTime.formatCSTLabel(isoUTC: updated_at, explicitLabel: live_timestamp_label)
+    }
+
     var allItems: [MysteryDossierItem] {
-        dossiers + live_items
+        filteredItems(for: .all)
     }
 
     func filteredItems(for filter: MysteryFilter) -> [MysteryDossierItem] {
+        let freshLive = live_items.filter { $0.isNew48h }
+        let olderLive = live_items.filter { !$0.isNew48h }
         switch filter {
         case .all:
-            return dossiers + live_items
+            guard !freshLive.isEmpty else {
+                return dossiers + live_items
+            }
+            var merged: [MysteryDossierItem] = []
+            var dIdx = 0
+            var fIdx = 0
+            let maxWeave = min(freshLive.count, 6)
+            while dIdx < dossiers.count && fIdx < maxWeave {
+                merged.append(dossiers[dIdx])
+                dIdx += 1
+                merged.append(freshLive[fIdx])
+                fIdx += 1
+            }
+            if dIdx < dossiers.count {
+                merged.append(contentsOf: dossiers[dIdx...])
+            }
+            if fIdx < freshLive.count {
+                merged.append(contentsOf: freshLive[fIdx...])
+            }
+            merged.append(contentsOf: olderLive)
+            return merged
         case .southeastAsia:
-            return (dossiers + live_items).filter { $0.region_group == "southeast_asia" }
+            return filteredItems(for: .all).filter { $0.region_group == "southeast_asia" }
         case .japanKorea:
-            return (dossiers + live_items).filter { $0.region_group == "japan_korea" }
+            return filteredItems(for: .all).filter { $0.region_group == "japan_korea" }
         case .worldFolklore:
-            return (dossiers + live_items).filter { $0.region_group == "world_folklore" }
+            return filteredItems(for: .all).filter { $0.region_group == "world_folklore" }
         case .liveUapFireball:
             let curatedUap = dossiers.filter { $0.region_group == "uap_declassified" || $0.beacon_kind == "ufo" || $0.beacon_kind == "fireball" }
-            return live_items + curatedUap
+            return freshLive + olderLive + curatedUap
         }
     }
 
@@ -717,7 +867,9 @@ struct WorldPulseSnapshot: Codable, Equatable, Sendable {
     let ok: Bool
     let stale: Bool
     let collector_mode: String
+    let month_day: String?
     let updated_at: String
+    let live_timestamp_label: String?
     let macro_verdict: String
     let counts: WorldPulseCounts
     let total_points: Int
@@ -729,6 +881,10 @@ struct WorldPulseSnapshot: Codable, Equatable, Sendable {
     let live_news: [WorldPulseNewsItem]
     let chokepoints: [WorldPulseChokepointItem]
     let recent_quakes: [WorldPulseQuakeItem]
+
+    var displayLiveTimestamp: String {
+        WorldPulseLiveTime.formatCSTLabel(isoUTC: updated_at, explicitLabel: live_timestamp_label)
+    }
 
     init(
         ok: Bool,
@@ -745,12 +901,16 @@ struct WorldPulseSnapshot: Codable, Equatable, Sendable {
         live_news: [WorldPulseNewsItem] = [],
         chokepoints: [WorldPulseChokepointItem] = [],
         recent_quakes: [WorldPulseQuakeItem] = [],
-        collector_mode: String = "mac-local-autonomous"
+        collector_mode: String = "mac-local-autonomous",
+        month_day: String? = nil,
+        live_timestamp_label: String? = nil
     ) {
         self.ok = ok
         self.stale = stale
         self.collector_mode = collector_mode
+        self.month_day = month_day
         self.updated_at = updated_at
+        self.live_timestamp_label = live_timestamp_label
         self.macro_verdict = macro_verdict
         self.counts = counts
         self.total_points = total_points
@@ -769,7 +929,9 @@ struct WorldPulseSnapshot: Codable, Equatable, Sendable {
         ok = try c.decode(Bool.self, forKey: .ok)
         stale = try c.decode(Bool.self, forKey: .stale)
         collector_mode = try c.decodeIfPresent(String.self, forKey: .collector_mode) ?? "legacy"
+        month_day = try c.decodeIfPresent(String.self, forKey: .month_day)
         updated_at = try c.decode(String.self, forKey: .updated_at)
+        live_timestamp_label = try c.decodeIfPresent(String.self, forKey: .live_timestamp_label)
         macro_verdict = try c.decodeIfPresent(String.self, forKey: .macro_verdict) ?? "UNKNOWN"
         counts = try c.decodeIfPresent(WorldPulseCounts.self, forKey: .counts) ?? .empty
         total_points = try c.decodeIfPresent(Int.self, forKey: .total_points) ?? 0

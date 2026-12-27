@@ -208,7 +208,7 @@ struct NativeMediaPresentation {
             return .salon
         }
         let aiKeywords = ["ai", "wan22", "seedvr", "comfy", "ember", "crucible", "nolan", "motif",
-                          "previz", "vsr", "h3", "lookbook", "短剧", "短片", "样片", "studio"]
+                          "previz", "vsr", "h3", "lookbook", "短剧", "短片", "样片"]
         if aiKeywords.contains(where: haystack.contains) {
             return .aiVideo
         }

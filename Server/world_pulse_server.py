@@ -5,9 +5,9 @@ Pure Python 3.9+ standard library only (zero external runtime dependencies).
 Serves:
   - GET /healthz
   - GET /api/v2/status
-  - GET /api/v2/world-pulse  (supports ?refresh=1)
-  - GET /api/v2/mystery-atlas (supports ?refresh=1)
-  - GET /api/v2/history-today (supports ?month=MM&day=DD&refresh=1)
+  - GET /api/v2/world-pulse  (supports ?force=1 / ?refresh=1)
+  - GET /api/v2/mystery-atlas (supports ?force=1 / ?refresh=1)
+  - GET /api/v2/history-today (supports ?month=MM&day=DD&force=1&refresh=1)
   - GET / HEAD /api/v2/media-proxy (SSRF-guarded public media cache w/ Range 206)
 Supports ETag/304 conditional responses, optional gzip compression, HEAD, and Content-Length.
 """
@@ -90,7 +90,10 @@ def _make_handler(enable_bg: bool):
             parsed = urllib.parse.urlsplit(self.path)
             path = parsed.path.rstrip("/") or "/"
             qs = urllib.parse.parse_qs(parsed.query)
-            force = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            force = any(
+                (qs.get(k, ["0"])[0] or "").strip().lower() in ("1", "true", "yes")
+                for k in ("force", "refresh")
+            )
 
             if path == "/healthz":
                 self._send_json({"ok": True, "service": "chatcinema-world-pulse"})

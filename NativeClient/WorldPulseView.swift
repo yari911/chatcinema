@@ -92,6 +92,7 @@ struct WorldPulseView: View {
         case historyRow(String)
     }
 
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focusedTarget: FocusTarget?
 
     @State private var pillar: WorldPulsePillar
@@ -122,6 +123,7 @@ struct WorldPulseView: View {
 
     @State private var historySnapshot: HistoryTodaySnapshot = .offlineFallback
     @State private var historyDate: HistoryDateCursor = .today()
+    @State private var lastAutoToday: HistoryDateCursor = .today()
     @State private var historyFilter: HistoryFilter = .all
     @State private var historySelectedIndex: Int = 0
     @State private var historyLoading: Bool = true
@@ -269,14 +271,30 @@ struct WorldPulseView: View {
         }
         .onReceive(refreshTimer) { _ in
             utcStamp = Date()
+            if checkNaturalDayRollover() {
+                return
+            }
             if pillar == .mysteryAtlas {
                 Task { await loadMysteryAtlas(force: false) }
             } else if pillar == .historyToday {
-                if historySnapshot.stale || historySnapshot.events.count <= 1 {
+                if historySnapshot.stale || historySnapshot.events.count <= 1 || historySnapshot.month != historyDate.month || historySnapshot.day != historyDate.day {
                     Task { await loadHistoryToday(date: historyDate, force: false) }
                 }
             } else {
                 Task { await loadPulse(force: false) }
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                utcStamp = Date()
+                if !checkNaturalDayRollover() {
+                    Task {
+                        async let p: Void = loadPulse(force: false)
+                        async let m: Void = loadMysteryAtlas(force: false)
+                        async let h: Void = loadHistoryToday(date: historyDate, force: false)
+                        _ = await (p, m, h)
+                    }
+                }
             }
         }
         .onReceive(tourTimer) { _ in
@@ -385,7 +403,7 @@ struct WorldPulseView: View {
                     .fill(statusBadgeIsStale ? Color.orange : Color(red: 0.22, green: 0.90, blue: 0.58))
                     .frame(width: 10, height: 10)
                 Text(statusBadgeText)
-                    .font(.system(size: 20, weight: .bold, design: .monospaced))
+                    .font(.system(size: 19, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color(red: 0.90, green: 0.96, blue: 1.0))
                     .lineLimit(1)
             }
@@ -470,11 +488,11 @@ struct WorldPulseView: View {
     private var statusBadgeText: String {
         switch pillar {
         case .mysteryAtlas:
-            return mysteryLoading ? "SYNC…" : "卷宗 \(mysterySnapshot.dossiers.count) · 实时 \(mysterySnapshot.counts.live_items)"
+            return mysteryLoading ? "SYNC…" : "\(mysterySnapshot.displayLiveTimestamp) · 卷宗 \(mysterySnapshot.dossiers.count)"
         case .historyToday:
-            return historyLoading ? "SYNC…" : "\(historySnapshot.date_label) · 史事 \(historySnapshot.counts.total)"
+            return historyLoading ? "SYNC…" : "\(historySnapshot.displayLiveTimestamp) · \(historySnapshot.date_label)(\(historySnapshot.counts.total))"
         case .globalWarRoom:
-            return isLoading ? "SYNC…" : (isRefreshing ? "刷新中…" : "新闻 \(snapshot.live_news.count) 条")
+            return isLoading ? "SYNC…" : (isRefreshing ? "强制刷新中…" : "\(snapshot.displayLiveTimestamp) · 新闻 \(snapshot.live_news.count)")
         }
     }
 
@@ -1225,12 +1243,14 @@ struct WorldPulseView: View {
                     .foregroundStyle(Color(red: 0.98, green: 0.92, blue: 0.86))
                     .lineLimit(1)
                 if item.is_live {
-                    Text("LIVE · \(item.source)")
+                    let newColor = Color(red: 0.16, green: 0.95, blue: 0.68)
+                    let pillColor = item.isNew48h ? newColor : accent
+                    Text(item.isNew48h ? "✨ \(item.displayLiveBadge)" : "LIVE · \(item.source)")
                         .font(.system(size: 18, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 2)
-                        .background(accent.opacity(0.28), in: Capsule())
-                        .foregroundStyle(accent)
+                        .background(pillColor.opacity(0.28), in: Capsule())
+                        .foregroundStyle(pillColor)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -1383,12 +1403,14 @@ struct WorldPulseView: View {
                             .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.96))
                             .lineLimit(1)
                         if item.is_live {
-                            Text("LIVE")
+                            let newColor = Color(red: 0.16, green: 0.95, blue: 0.68)
+                            let badgeColor = item.isNew48h ? newColor : accent
+                            Text(item.isNew48h ? "NEW · 今日新采" : "LIVE")
                                 .font(.system(size: 16, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 7)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(accent.opacity(isFocused ? 0.28 : 0.30), in: Capsule())
-                                .foregroundStyle(isFocused ? Color.black : accent)
+                                .background(badgeColor.opacity(isFocused ? 0.30 : 0.32), in: Capsule())
+                                .foregroundStyle(isFocused ? Color.black : badgeColor)
                         }
                     }
                     Text("\(item.location) · \(item.metric)")
@@ -2115,13 +2137,43 @@ struct WorldPulseView: View {
     }
 
     @MainActor
+    @discardableResult
+    private func checkNaturalDayRollover() -> Bool {
+        let nowToday = HistoryDateCursor.today()
+        let todayYMD = HistoryDateCursor.todayYMD()
+        var rolled = false
+        if nowToday != lastAutoToday {
+            if historyDate == lastAutoToday {
+                historyDate = nowToday
+            }
+            lastAutoToday = nowToday
+            rolled = true
+        }
+        let historyLagged = (historyDate == nowToday && !historySnapshot.stale && (historySnapshot.month != nowToday.month || historySnapshot.day != nowToday.day))
+        let mysteryLagged = (!mysterySnapshot.stale && mysterySnapshot.rotation_date != nil && mysterySnapshot.rotation_date != todayYMD)
+        if rolled || historyLagged || mysteryLagged {
+            Task {
+                async let p: Void = loadPulse(force: true)
+                async let m: Void = loadMysteryAtlas(force: true)
+                async let h: Void = loadHistoryToday(date: historyDate, force: true)
+                _ = await (p, m, h)
+            }
+            return true
+        }
+        return false
+    }
+
+    @MainActor
     private func loadHistoryToday(date: HistoryDateCursor, force: Bool) async {
         var comps = URLComponents(url: edgeBaseURL.appendingPathComponent("api/v2/history-today"), resolvingAgainstBaseURL: false)
         var items = [
             URLQueryItem(name: "month", value: String(date.month)),
             URLQueryItem(name: "day", value: String(date.day))
         ]
-        if force { items.append(URLQueryItem(name: "refresh", value: "1")) }
+        if force {
+            items.append(URLQueryItem(name: "force", value: "1"))
+            items.append(URLQueryItem(name: "refresh", value: "1"))
+        }
         comps?.queryItems = items
         guard let url = comps?.url else {
             historyLoading = false
@@ -2156,7 +2208,12 @@ struct WorldPulseView: View {
     private func loadPulse(force: Bool) async {
         if force { isRefreshing = true }
         var comps = URLComponents(url: edgeBaseURL.appendingPathComponent("api/v2/world-pulse"), resolvingAgainstBaseURL: false)
-        if force { comps?.queryItems = [URLQueryItem(name: "refresh", value: "1")] }
+        if force {
+            comps?.queryItems = [
+                URLQueryItem(name: "force", value: "1"),
+                URLQueryItem(name: "refresh", value: "1")
+            ]
+        }
         guard let url = comps?.url else {
             isLoading = false
             isRefreshing = false
@@ -2190,7 +2247,12 @@ struct WorldPulseView: View {
     @MainActor
     private func loadMysteryAtlas(force: Bool) async {
         var comps = URLComponents(url: edgeBaseURL.appendingPathComponent("api/v2/mystery-atlas"), resolvingAgainstBaseURL: false)
-        if force { comps?.queryItems = [URLQueryItem(name: "refresh", value: "1")] }
+        if force {
+            comps?.queryItems = [
+                URLQueryItem(name: "force", value: "1"),
+                URLQueryItem(name: "refresh", value: "1")
+            ]
+        }
         guard let url = comps?.url else {
             mysteryLoading = false
             return
